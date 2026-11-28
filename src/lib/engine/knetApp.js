@@ -2760,6 +2760,12 @@ export function bootKnetApp() {
   const PHOTO_SIDE = 256, PHOTO_MAX = 40960;
   let phDraft = null, phView = null, phCam = null;
   const camAvailable = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext;
+  /* Quita la foto (la pendiente de subir y la del servidor) y vuelve a verse el avatar */
+  function dropPhoto() {
+    const hadServer = !!A.photo; delete A.photoLocal; A.photo = null;
+    if (hadServer) apiRun({ t: "photo", id: "me", del: true }); else A.outbox = outbox().filter(o => o.t !== "photo");
+    save(); refresh();
+  }
   function stopPhotoCam() { if (phCam) { phCam.getTracks().forEach(tr => tr.stop()); phCam = null; } if (phView === "cam") phView = null; }
   async function photoFromSource(src, w, h) {
     if (!w || !h) throw new Error("decode");
@@ -2832,7 +2838,13 @@ export function bootKnetApp() {
       catch (err) { phMsg(t(PH_ERR[err && err.message] || "ph.errDecode"), true); }
       return;
     }
-    if (e.target.closest("[data-phavatar]")) { stopPhotoCam(); phDraft = null; avStep = A.avatar ? 2 : 1; avDraft = A.avatar ? { ...A.avatar } : null; renderAvatarModal(); return; }
+    // «Usar mi avatar»: con avatar, la foto se quita ya (la foto siempre se ve por encima del avatar); sin avatar,
+    // se quita al guardar el que cree (data-avsave)
+    if (e.target.closest("[data-phavatar]")) {
+      stopPhotoCam(); phDraft = null;
+      if (A.avatar && myPhoto()) { dropPhoto(); toast(`<b>${esc(t("ph.removed"))}</b>`, "users"); }
+      avStep = A.avatar ? 2 : 1; avDraft = A.avatar ? { ...A.avatar } : null; renderAvatarModal(); return;
+    }
     if (e.target.closest("[data-phsave]") && phDraft) {
       A.photoLocal = phDraft; phDraft = null; save();
       closeModal($("#m-avatar")); refresh();
@@ -2841,9 +2853,7 @@ export function bootKnetApp() {
       return;
     }
     if (e.target.closest("[data-phdel]")) {
-      const hadServer = !!A.photo; delete A.photoLocal; A.photo = null; save();
-      if (hadServer) apiRun({ t: "photo", id: "me", del: true }); else A.outbox = outbox().filter(o => o.t !== "photo");
-      save(); refresh(); toast(`<b>${esc(t("ph.removed"))}</b>`, "users");
+      dropPhoto(); toast(`<b>${esc(t("ph.removed"))}</b>`, "users");
       avStep = A.avatar ? 2 : 1; avDraft = A.avatar ? { ...A.avatar } : null; renderAvatarModal();
     }
   });
@@ -2856,6 +2866,7 @@ export function bootKnetApp() {
     if (e.target.closest("[data-avsave]")) {
       const firstTime = !A.avatar, draft = { ...avDraft };
       closeModal($("#m-avatar"));
+      if (myPhoto()) dropPhoto(); // guardar un avatar = elegir el avatar en lugar de la foto
       if (firstTime) award(() => { A.avatar = draft; }, 50, "Avatar creado", "users"); else { A.avatar = draft; save(); toast("<b>Avatar actualizado</b>", "users"); refresh(); }
       apiPatchProfile(["avatar"]);
     }

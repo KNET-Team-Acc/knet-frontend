@@ -125,3 +125,45 @@ test("un archivo que no es imagen muestra el error y no sube nada", async ({ pag
   await expect(page.locator("#m-avatar [data-phsave]")).toHaveCount(0);
   expect(api.photos).toHaveLength(0);
 });
+
+test("con foto se puede volver al avatar: «Usar mi avatar» o guardar uno nuevo quitan la foto", async ({ page }) => {
+  const api = await installMockApi(page);
+  await seedSession(page, { extra: { avatar: { ...AVATAR } } });
+  await page.goto("/#perfil");
+  await waitSync(api);
+  await dismissOverlays(page, 300);
+
+  // Con avatar: «Usar mi avatar» quita la foto al momento
+  await openPhotoStep(page);
+  await page.setInputFiles("#phFile", await pngFile(page));
+  await page.locator("#m-avatar [data-phsave]").click();
+  await expect.poll(() => api.photos.length).toBe(1);
+  await page.locator("#appPanel [data-avedit]:visible").first().click();
+  await page.locator("#m-avatar [data-phavatar]").click();
+  await expect.poll(() => api.log.filter((r) => r.method === "DELETE" && r.path === "/api/me/photo").length).toBe(1);
+  await expect(page.locator("#m-avatar [data-avsave]")).toBeVisible();
+  await expect(page.locator("#userChip img.me-photo")).toHaveCount(0);
+  await expect(page.locator("#userChip .av-svg")).toHaveCount(1);
+  expect((await engineState(page)).photo).toBeNull();
+});
+
+test("sin avatar: con foto, crear un avatar lo deja en lugar de la foto", async ({ page }) => {
+  const api = await installMockApi(page);
+  await seedSession(page);
+  await page.goto("/#perfil");
+  await waitSync(api);
+  await dismissOverlays(page, 300);
+
+  await openPhotoStep(page);
+  await page.setInputFiles("#phFile", await pngFile(page));
+  await page.locator("#m-avatar [data-phsave]").click();
+  await expect.poll(() => api.photos.length).toBe(1);
+  await page.locator("#appPanel [data-avedit]:visible").first().click();
+  await page.locator("#m-avatar [data-phavatar]").click();
+  expect(api.log.some((r) => r.method === "DELETE" && r.path === "/api/me/photo")).toBe(false); // aún no hay avatar al que volver
+  await page.locator('[data-avgender="neutro"]').click();
+  await page.locator("[data-avsave]").click();
+  await expect.poll(() => api.log.filter((r) => r.method === "DELETE" && r.path === "/api/me/photo").length).toBe(1);
+  await expect.poll(() => api.user.avatar && api.user.avatar.gender).toBe("neutro");
+  await expect(page.locator("#userChip .av-svg")).toHaveCount(1);
+});
