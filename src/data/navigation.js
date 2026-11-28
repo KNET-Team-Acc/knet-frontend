@@ -368,3 +368,45 @@ const LB_EN = {
 };
 Object.assign(I18N.es, LB_ES);
 Object.assign(I18N.en, LB_EN);
+
+/* Foto de perfil en lugar del avatar (ph.*): paso «Foto» del editor de avatar (knet-frontend#40) */
+const PH_ES = {
+  "ph.alt": "¿Prefieres que te vean con tu foto?", "ph.open": "Usar una foto",
+  "ph.chip": "Foto de perfil", "ph.title": "Usa tu foto en lugar del avatar",
+  "ph.sub": "La verán tus conexiones y los asistentes de tus eventos. Puedes quitarla y volver al avatar cuando quieras.",
+  "ph.upload": "Subir foto", "ph.camera": "Tomar foto", "ph.remove": "Quitar foto", "ph.shoot": "Capturar", "ph.cancel": "Cancelar",
+  "ph.ready": "Así se verá. Si te gusta, guárdala.", "ph.working": "Preparando la foto…",
+  "ph.localNote": "Sin cuenta KNET la foto se queda en este dispositivo; se subirá cuando la vincules.",
+  "ph.useAvatar": "Usar mi avatar", "ph.makeAvatar": "Crear un avatar", "ph.save": "Guardar foto",
+  "ph.saved": "Foto de perfil guardada", "ph.savedLocal": "Se subirá a tu cuenta cuando haya conexión.", "ph.removed": "Quitaste tu foto: vuelves a verte con tu avatar",
+  "ph.rejected": "No pudimos guardar tu foto en el servidor", "ph.previewAlt": "Vista previa de tu foto de perfil", "ph.camAria": "Vista de la cámara",
+  "ph.camWait": "Abriendo la cámara…", "ph.camReady": "Centra tu cara y pulsa «Capturar».",
+  "ph.camDenied": "No diste permiso para usar la cámara. Puedes subir una foto en su lugar.", "ph.camError": "No pudimos abrir la cámara. Puedes subir una foto en su lugar.",
+  "ph.errType": "Ese archivo no es una imagen. Elige una foto JPEG, PNG o WebP.", "ph.errSize": "La imagen pesa demasiado (máximo 25 MB).",
+  "ph.errBig": "No pudimos comprimir la foto lo suficiente. Prueba con otra.", "ph.errDecode": "No pudimos leer esa imagen. Prueba con otra foto.",
+  "ph.confirmTitle": "¿Seguro que quieres usar tu avatar?",
+  "ph.confirmBody": "Se quitará tu foto de perfil y te verán con tu avatar. Puedes volver a subir una foto cuando quieras.",
+  "ph.confirmBodyNew": "Cuando guardes tu avatar se quitará tu foto de perfil. Puedes volver a subir una foto cuando quieras.",
+  "ph.confirmYes": "Sí, usar mi avatar", "ph.confirmNo": "No, conservar mi foto",
+};
+const PH_EN = {
+  "ph.alt": "Would you rather show your photo?", "ph.open": "Use a photo",
+  "ph.chip": "Profile photo", "ph.title": "Use your photo instead of the avatar",
+  "ph.sub": "Your connections and the attendees of your events will see it. You can remove it and go back to the avatar anytime.",
+  "ph.upload": "Upload photo", "ph.camera": "Take photo", "ph.remove": "Remove photo", "ph.shoot": "Capture", "ph.cancel": "Cancel",
+  "ph.ready": "This is how it will look. Save it if you like it.", "ph.working": "Preparing your photo…",
+  "ph.localNote": "Without a KNET account the photo stays on this device; it will be uploaded when you link one.",
+  "ph.useAvatar": "Use my avatar", "ph.makeAvatar": "Create an avatar", "ph.save": "Save photo",
+  "ph.saved": "Profile photo saved", "ph.savedLocal": "It will be uploaded to your account once you’re online.", "ph.removed": "You removed your photo: you’re back to your avatar",
+  "ph.rejected": "We couldn’t save your photo on the server", "ph.previewAlt": "Preview of your profile photo", "ph.camAria": "Camera view",
+  "ph.camWait": "Opening the camera…", "ph.camReady": "Center your face and press “Capture”.",
+  "ph.camDenied": "You didn’t allow camera access. You can upload a photo instead.", "ph.camError": "We couldn’t open the camera. You can upload a photo instead.",
+  "ph.errType": "That file isn’t an image. Choose a JPEG, PNG or WebP photo.", "ph.errSize": "The image is too large (25 MB max).",
+  "ph.errBig": "We couldn’t compress the photo enough. Try another one.", "ph.errDecode": "We couldn’t read that image. Try another photo.",
+  "ph.confirmTitle": "Are you sure you want to use your avatar?",
+  "ph.confirmBody": "Your profile photo will be removed and people will see your avatar. You can upload a photo again anytime.",
+  "ph.confirmBodyNew": "Your profile photo will be removed when you save your avatar. You can upload a photo again anytime.",
+  "ph.confirmYes": "Yes, use my avatar", "ph.confirmNo": "No, keep my photo",
+};
+Object.assign(I18N.es, PH_ES);
+Object.assign(I18N.en, PH_EN);

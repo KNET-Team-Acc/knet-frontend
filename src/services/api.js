@@ -93,14 +93,15 @@ export function setUserId(id) {
 export const accountAvailable = () => apiEnabled && (hasSession() || DEV);
 
 /* ---------- Transporte ---------- */
-async function send(method, path, body, headers, timeout) {
+/** raw: el cuerpo va tal cual (Blob de la foto de perfil), sin JSON.stringify */
+async function send(method, path, body, headers, timeout, raw = false) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   let res;
   try {
     res = await fetch(API_URL + path, {
       method, headers, signal: ctrl.signal,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
     });
   } catch (e) {
     throw new ApiOffline(e && e.name === "AbortError" ? "La API no respondió a tiempo" : "No hay conexión con la API");
@@ -141,11 +142,12 @@ function refreshSession() {
  * opts.userId: envía la petición como esa cuenta (consentimientos pendientes, borrado diferido).
  *   Si es la de la sesión va con Bearer; si es otra, solo en desarrollo con X-User-Id.
  * opts.auth = false: petición pública (sin Bearer ni X-User-Id). opts.timeout: ms (4 s por defecto).
+ * opts.contentType: el cuerpo es binario (un Blob) y se envía tal cual con ese Content-Type.
  */
-async function request(method, path, body, { userId, auth = true, timeout = TIMEOUT_MS } = {}, retried = false) {
+async function request(method, path, body, { userId, auth = true, timeout = TIMEOUT_MS, contentType } = {}, retried = false) {
   if (!apiEnabled) throw new ApiOffline("API desactivada (VITE_API_URL vacía)");
   const headers = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (body !== undefined) headers["Content-Type"] = contentType || "application/json";
   let usedBearer = false;
   if (auth) {
     const forOther = userId && UUID.test(userId) && (!session || session.userId !== userId);
@@ -153,11 +155,11 @@ async function request(method, path, body, { userId, auth = true, timeout = TIME
     else if (DEV) { const uid = forOther ? userId : getUserId(); if (uid) headers["X-User-Id"] = uid; }
   }
 
-  const { res, data } = await send(method, path, body, headers, timeout);
+  const { res, data } = await send(method, path, body, headers, timeout, !!contentType);
   // 503 = la API está arriba pero sin base de datos (o sin IA): para el frontend es lo mismo que estar apagada
   if (res.status === 503) throw new ApiOffline((data && data.message) || "API no disponible");
   if (res.status === 401 && usedBearer && !retried) {
-    if (await refreshSession()) return request(method, path, body, { userId, auth, timeout }, true);
+    if (await refreshSession()) return request(method, path, body, { userId, auth, timeout, contentType }, true);
   }
   if (res.status === 409 && data && data.error === "legal_outdated") emit("legal-outdated", { required: data.required });
   if (!res.ok) throw new ApiError(res.status, data);
@@ -187,6 +189,9 @@ export const api = {
   // Perfil
   getMe: () => request("GET", "/api/me"),
   updateMe: (patch) => request("PATCH", "/api/me", patch),
+  // Foto de perfil en lugar del avatar (knet-backend#28): Blob WebP/JPEG ≤ 40 KB → { user } con photoUrl
+  uploadPhoto: (blob) => request("PUT", "/api/me/photo", blob, { contentType: blob.type, timeout: 15000 }),
+  deletePhoto: () => request("DELETE", "/api/me/photo"),
   // Supresión: borra perfil y progreso; los consentimientos se conservan. 403 demo_account en cuentas demo.
   deleteMe: (userId) => request("DELETE", "/api/me", undefined, { userId }),
 

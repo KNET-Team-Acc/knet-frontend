@@ -24,7 +24,7 @@ import { COFFEE_SLOTS, QR_PLACES, SUMMIT_POOL } from "@/data/networking.js";
 import { AV_SKIN, AV_HAIRC, AV_OUT, AV_HAIR, AV_ACC, AV_XHAIR, AV_XACC, AV_GENDER } from "@/data/avatar.js";
 import { SV_ASPECTS, SV_BEST, SV_FACES } from "@/data/survey.js";
 import { PDF_MAP, PDF_FONTS } from "@/data/pdf-fonts.js";
-import { api, ApiError, isOffline, getUserId, setUserId, apiEnabled, hasSession, sessionUserId, sessionEmail, clearSession, accountAvailable, onApiEvent, streamUrl, qrTokenExpiry } from "@/services/api.js";
+import { api, ApiError, isOffline, API_URL, getUserId, setUserId, apiEnabled, hasSession, sessionUserId, sessionEmail, clearSession, accountAvailable, onApiEvent, streamUrl, qrTokenExpiry } from "@/services/api.js";
 import qrcode from "qrcode-generator";
 import { createOrganizer } from "@/lib/engine/organizer.js";
 
@@ -371,7 +371,7 @@ export function bootKnetApp() {
   /* ---------- Modals ---------- */
   let lastFocus = null, sceneTimer = null;
   const openModal = (id) => { lastFocus = document.activeElement; const m = $("#m-" + id); m.hidden = false; document.body.style.overflow = "hidden"; setTimeout(() => (m.querySelector("[data-close]") || m).focus(), 30); if (id === "video") startScenes(); };
-  const closeModal = (m) => { m.hidden = true; document.body.style.overflow = ""; if (m.id === "m-video") stopScenes(); lastFocus && lastFocus.focus(); };
+  const closeModal = (m) => { m.hidden = true; document.body.style.overflow = ""; if (m.id === "m-video") stopScenes(); if (m.id === "m-avatar") stopPhotoCam(); lastFocus && lastFocus.focus(); };
   $$("[data-open]").forEach(b => b.addEventListener("click", (e) => { e.preventDefault(); openModal(b.dataset.open); }));
   $$(".modal").forEach(m => { m.addEventListener("click", e => { if (m.dataset.locked) return; if (e.target === m || e.target.closest("[data-close]")) closeModal(m); }); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") $$(".modal").forEach(m => { if (!m.hidden && !m.dataset.locked) closeModal(m); }); });
@@ -537,6 +537,7 @@ export function bootKnetApp() {
     const cid = d.contactId !== undefined && d.contactId !== null ? d.contactId : /^c:\d+$/.test(k) ? +k.slice(2) : null;
     if (cid !== null) next.contactId = cid;
     if (Array.isArray(d.interests)) next.interests = d.interests.map(x => apiTxt(x, 60)).filter(Boolean).slice(0, 12);
+    if (d.photo !== undefined) { if (d.photo) next.photo = d.photo; else delete next.photo; } // foto subida a KNET (ya validada)
     P[k] = next; return next;
   }
   /* Nombre visible de la persona `k` */
@@ -726,7 +727,63 @@ export function bootKnetApp() {
     if (Object.keys(src).length) body.fieldSources = src;
     // Rol «Soy» del grafo (users.graph_role): solo si el usuario lo eligió; sin elegir, el servidor lo deja en NULL
     if ((!fields || fields.includes("graphRole")) && G_ROLE_API[A.graphRole]) body.graphRole = G_ROLE_API[A.graphRole];
+    // Avatar (knet-frontend#38): con el marco equipado dentro, como lo valida el servidor (avatarSchema)
+    if ((!fields || fields.includes("avatar")) && A.avatar) { const av = avatarToApi(); if (av) body.avatar = av; }
     return Object.keys(body).length ? body : null;
+  }
+  /* ---- Avatar y foto de perfil en la cuenta (knet-frontend#38 / #40, knet-backend#28) ----
+     El avatar viaja en PATCH /api/me con la forma de avatarSVG() + `frame` (marco equipado). La foto subida
+     (WebP/JPEG ≤ 40 KB, comprimida aquí) va por PUT /api/me/photo y, mientras no llegue al servidor (sin cuenta,
+     sin conexión), queda en A.photoLocal (data URL) con la operación «photo» en la cola. A.photo = URL de la foto
+     que ya está en el servidor. La foto, si la hay, se muestra en lugar del avatar. */
+  function cleanAvatar(av) {
+    if (!av || typeof av !== "object") return null;
+    const idx = (v, n) => Number.isInteger(v) && v >= 0 && v < n;
+    const hairs = AV_HAIR.mujer.concat(AV_HAIR.hombre, AV_XHAIR).map(h => h[0]), accs = AV_ACC.concat(AV_XACC).map(x => x[0]);
+    if (!AV_GENDER.some(g => g[0] === av.gender) || !hairs.includes(av.hair) || !accs.includes(av.acc)
+      || !idx(av.skin, AV_SKIN.length) || !idx(av.hairColor, AV_HAIRC.length) || !idx(av.outfit, AV_OUT.length)) return null;
+    return { gender: av.gender, skin: av.skin, hair: av.hair, hairColor: av.hairColor, outfit: av.outfit, acc: av.acc, beard: av.beard === true };
+  }
+  function avatarToApi() {
+    const av = cleanAvatar(A.avatar); if (!av) return null;
+    return { ...av, frame: A.frame && (A.frames || []).includes(A.frame) ? A.frame : null };
+  }
+  /* Avatar guardado en la cuenta: lo adopta con sus recompensas (reclamadas en otro dispositivo) */
+  function adoptAvatar(raw) {
+    const av = cleanAvatar(raw); if (!av) return false;
+    A.avatar = av;
+    const items = AV_XHAIR.concat(AV_XACC).map(x => x[0]).filter(id => id === av.hair || id === av.acc);
+    if (items.length) A.items = uniq((A.items || []).concat(items));
+    const fr = typeof raw.frame === "string" && FRAMES.some(f => f.id === raw.frame) ? raw.frame : null;
+    if (fr) A.frames = uniq((A.frames || []).concat(fr));
+    A.frame = fr;
+    return true;
+  }
+  /* Ruta de la foto que devuelve la API (relativa) → URL absoluta; cualquier otra cosa se descarta */
+  function apiPhotoUrl(p) { return typeof p === "string" && /^\/api\/users\/[0-9a-f-]{36}\/photo\?v=\d{1,15}$/i.test(p) ? API_URL + p : null; }
+  const PHOTO_DATA = /^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
+  /* Foto visible del usuario: la pendiente de subir (este dispositivo) o la del servidor */
+  function myPhoto() { return typeof A.photoLocal === "string" && PHOTO_DATA.test(A.photoLocal) ? A.photoLocal : A.photo || null; }
+  /* Cara del usuario: foto, avatar o iniciales (size en px) */
+  function myFace(size) {
+    const ph = myPhoto();
+    if (ph) return `<img class="me-photo" src="${esc(ph)}" alt="" width="${size}" height="${size}" decoding="async">`;
+    return A.avatar ? avatarSVG(A.avatar, size) : `<span class="team-avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .32)}px">${PERSONAS[A.ind].initials}</span>`;
+  }
+  function dataUrlBlob(u) { const [head, b64] = u.split(","), bin = atob(b64), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); return new Blob([arr], { type: head.slice(5, head.indexOf(";")) }); }
+  /* Operación «photo» de la cola: sube A.photoLocal o (del) borra la del servidor */
+  async function sendPhoto(op) {
+    try {
+      if (op.del) { await api.deletePhoto(); A.photo = null; save(); refresh(); return "ok"; }
+      if (!A.photoLocal || !PHOTO_DATA.test(A.photoLocal)) return "ok";
+      const sent = A.photoLocal, r = await api.uploadPhoto(dataUrlBlob(sent));
+      A.photo = r && r.user && r.user.photoSource === "upload" ? apiPhotoUrl(r.user.photoUrl) : null;
+      if (A.photoLocal === sent) delete A.photoLocal; // si mientras tanto eligió otra, esa sigue pendiente
+      save(); refresh(); return "ok";
+    } catch (e) {
+      if (!isOffline(e) && !op.del) { delete A.photoLocal; save(); refresh(); toast(`<b>${esc(t("ph.rejected"))}</b><div class="text-[13px] text-mute">${esc((e && e.message) || "")}</div>`, "info"); }
+      throw e;
+    }
   }
   /* Cambia de industria conservando perfil, avatar, XP, inscripciones, check-ins y el estado de sincronización
      (el servidor los guarda igual; los matches, la red y las misiones sí se rehacen para la nueva industria) */
@@ -747,7 +804,12 @@ export function bootKnetApp() {
     // Rol «Soy» guardado en el servidor; si cambia, la vista «Quiero ver» vuelve a la recomendada para ese rol
     const gr = G_ROLE_UI[u.graphRole];
     if (gr && gr !== A.graphRole) { A.graphRole = gr; A.graphSee = G_SUGGEST[gr].slice(); }
+    // Avatar y foto de la cuenta (manda el servidor). Una cuenta sin avatar recibe el de este navegador.
+    if (u.avatar && typeof u.avatar === "object") adoptAvatar(u.avatar);
+    else if (u.avatar === null && A.avatar) avatarPush = true;
+    if ("photoUrl" in u) A.photo = u.photoSource === "upload" ? apiPhotoUrl(u.photoUrl) : null;
   }
+  let avatarPush = false;
   /* Eventos que publica la API y no están en el catálogo local (src/data/events.js). Solo se aceptan reales con
      fuente oficial http(s); se guardan en A.apiEvents (con su ficha y recinto de GET /api/events/:id) para que sigan
      disponibles al recargar u offline. Sin ficha: una genérica; sin recinto 3D: el recinto no lo ofrece.
@@ -867,7 +929,7 @@ export function bootKnetApp() {
   }
   const indexConnections = (list) => new Map((list || []).filter(c => c && c.contact).map(c => [personKey(c.contact), { id: c.id, status: c.status, userId: c.contact.userId || null }]));
   /* Ficha de la persona de una conexión del servidor (nombre, cargo e intereses al día: un cambio de nombre se ve aquí) */
-  const rememberContact = (ct) => ct && rememberPerson(personKey(ct), { name: ct.name, headline: ct.headline, initials: ct.initials, userId: ct.userId, contactId: ct.userId ? null : ct.id, ...(ct.userId ? { interests: peerInts(ct) } : {}) });
+  const rememberContact = (ct) => ct && rememberPerson(personKey(ct), { name: ct.name, headline: ct.headline, initials: ct.initials, userId: ct.userId, contactId: ct.userId ? null : ct.id, ...(ct.userId ? { interests: peerInts(ct), photo: apiPhotoUrl(ct.photoUrl) } : {}) });
   async function loadConnIndex() {
     const r = await api.listConnections();
     connIndex = indexConnections(r.connections);
@@ -1049,6 +1111,7 @@ export function bootKnetApp() {
     dossier: (op) => sendDossier(op.id, op.body),
     coffee: (op) => sendCoffee(op),
     dm: (op) => sendDmOp(op),
+    photo: (op) => sendPhoto(op),
   };
   const sendOp = (op) => (SEND[op.t] ? SEND[op.t](op) : Promise.resolve("ok"));
   async function flushOutbox() {
@@ -1070,6 +1133,7 @@ export function bootKnetApp() {
     Object.entries(A.requests || {}).forEach(([n, r]) => { if (r.status === "pending" && !A.connections.includes(n)) queueOp({ t: "conn", id: n, state: "pending", source: "request", ...(r.real && r.userId ? { peerUserId: r.userId } : {}) }); });
     for (const n of A.connections) if (!synced("conn:" + n)) queueOp({ t: "conn", id: n, state: "accepted", source: qrPerson(n) ? "qr" : "request" });
     if (A.dossierAt) { const body = dossierPayload(); for (const id of myEvIds()) queueOp({ t: "dossier", id, body }); }
+    if (A.photoLocal) queueOp({ t: "photo", id: "me" }); // foto elegida sin cuenta o sin conexión
     Object.entries(A.coffees || {}).forEach(([n, c]) => { if (isConn(n) && !c.sid && c.role !== "invitee") queueOp({ t: "coffee", id: n, state: c.status === "accepted" ? "accepted" : "proposed" }); });
     Object.entries(A.dms || {}).forEach(([n, list]) => { if (isConn(n)) list.filter(x => x.who === "me" && !x.sid).slice(-20).forEach(x => queueOp({ t: "dm", id: n + "|" + x.at, n, at: x.at })); });
     await flushOutbox();
@@ -1089,6 +1153,7 @@ export function bootKnetApp() {
           const optional = (p, what) => p.catch(e => { if (isOffline(e)) throw e; apiLog(`sin ${what} en el servidor`, e); return null; });
           const [me, ms, ck, cn, ds, cf, ct] = await Promise.all([api.getMe(), api.listMissions(), api.listCheckins(), api.listConnections(), api.listDossiers(), optional(api.listCoffees(), "cafés"), optional(api.listContacts(A.ind), "contactos")]);
           applyServerUser(me.user); applyProfile();
+          if (avatarPush) { avatarPush = false; const body = profileToApi(["avatar"]); if (body) api.updateMe(body).catch((e) => apiLog("no se pudo subir el avatar", e)); }
           const regs = uniq((me.registrations || []).map(id => EV_ALIAS[id] || id).filter(id => EVENTS.some(e => e.id === id)));
           A.events = uniq(regs.concat(A.regLocal || []));
           // Misiones y check-ins: unión de lo local y lo del servidor, sin contar dos veces la XP
@@ -1282,11 +1347,11 @@ export function bootKnetApp() {
     requestAnimationFrame(() => typeof fitNav === "function" && fitNav());
     $$(".cta-connect-lbl").forEach(e => e.textContent = ctaL);
     if (A.connected) { const p = PERSONAS[A.ind];
-      chip.innerHTML = `${A.avatar ? `<span class="chip-av${frameCls()}">${avatarSVG(A.avatar, 32)}</span>` : `<span class="avatar" style="width:32px;height:32px;font-size:12px;background:linear-gradient(135deg,#A100FF,#7500C0)">${p.initials}</span>`}<span class="uc-txt"><b>${first(p.name)}</b><span class="mono tabular">${isAdminMode() ? esc(t("adm.badge")) : `Nv ${lvl()} · ${fmt(A.xp)} XP`}</span></span>`; }
+      chip.innerHTML = `${A.avatar || myPhoto() ? `<span class="chip-av${frameCls()}">${myFace(32)}</span>` : `<span class="avatar" style="width:32px;height:32px;font-size:12px;background:linear-gradient(135deg,#A100FF,#7500C0)">${p.initials}</span>`}<span class="uc-txt"><b>${first(p.name)}</b><span class="mono tabular">${isAdminMode() ? esc(t("adm.badge")) : `Nv ${lvl()} · ${fmt(A.xp)} XP`}</span></span>`; }
     { const tb = $("#tourBtn"); if (tb) tb.hidden = isAdminMode(); }
   }
   /* Tarjeta compacta del asistente (barra lateral) y cabecera de cada pestaña */
-  const meAvatar = (size) => { const p = PERSONAS[A.ind]; return `<span class="me-av${frameCls()}">${A.avatar ? avatarSVG(A.avatar, size) : `<span class="team-avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .32)}px">${p.initials}</span>`}</span>`; };
+  const meAvatar = (size) => `<span class="me-av${frameCls()}">${myFace(size)}</span>`;
   function renderBanner() {
     const p = PERSONAS[A.ind], into = A.xp % 500, max = lvlMax();
     if (isAdminMode()) { $("#sideMe").innerHTML = `<button type="button" class="side-me" data-goprofile aria-label="Ir a Mi perfil">${meAvatar(48)}<span class="min-w-0"><b>${esc(p.name)}</b><span class="side-role">${esc(t("adm.role"))}</span><span class="side-lvl">${svg("shield")}${esc(t("adm.badge"))}</span></span></button>`; return; }
@@ -1700,7 +1765,7 @@ export function bootKnetApp() {
 
   function rewardsHTML(full) {
     const me = PERSONAS[A.ind];
-    const face = (f) => `<span class="rw-av av-frame frame-${f.id}">${A.avatar ? avatarSVG(A.avatar, 64) : `<span class="team-avatar" style="width:64px;height:64px;font-size:20px">${me.initials}</span>`}</span>`;
+    const face = (f) => `<span class="rw-av av-frame frame-${f.id}">${myFace(64)}</span>`;
     return `<article class="pcard" id="rewardsCard">
       <header class="pcard-h"><div><span class="pcard-k">Recompensas desbloqueables</span><h2 class="pcard-t">Marcos y estilos exclusivos para tu avatar</h2></div><span class="chip chip-accent tabular">${svg("trophy")}${(A.frames || []).length + (A.items || []).length}/${FRAMES.length + AV_XHAIR.length + AV_XACC.length} reclamados</span></header>
       <p class="text-mute text-[14px]" style="margin-top:-6px">Acumula XP para reclamar marcos, peinados y accesorios que cambian tu avatar en todo KNET. Reclamar no gasta tu XP.</p>
@@ -2619,7 +2684,7 @@ export function bootKnetApp() {
   
   
   
-  AV_HAIR.neutro = AV_HAIR.mujer.concat(AV_HAIR.hombre);
+  AV_HAIR.neutro = [...new Map(AV_HAIR.mujer.concat(AV_HAIR.hombre).map(h => [h[0], h])).values()]; // sin repetir los comunes (crespo)
   
   /* Recompensas exclusivas: peinados y accesorios que se desbloquean con XP */
   
@@ -2632,9 +2697,12 @@ export function bootKnetApp() {
     const id = "avg" + (avN++), sk = AV_SKIN[av.skin], hc = AV_HAIRC[av.hairColor][0], oc = AV_OUT[av.outfit][0];
     const fringe = `<path d="M37 52 Q37 28 60 28 Q83 28 83 52 Q76 40 64 39 Q54 44 44 42 Q39 46 37 52Z" fill="${hc}"/>`;
     const braid = (x) => [62, 71, 80, 89, 98].map(y => `<ellipse cx="${x}" cy="${y}" rx="5.2" ry="5.6" fill="${hc}" stroke="rgba(0,0,0,.18)" stroke-width="1"/>`).join("");
+    // Rizos del cabello crespo: bucles con un trazo oscuro que marca la textura
+    const curls = (pts, r) => pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${hc}" stroke="rgba(0,0,0,.16)" stroke-width="1"/>`).join("");
     const back = { largo: `<path d="M35 52 Q34 24 60 24 Q86 24 85 52 L88 94 Q60 101 32 94 Z" fill="${hc}"/>`, bob: `<path d="M35 52 Q34 24 60 24 Q86 24 85 52 L85 74 Q60 80 35 74 Z" fill="${hc}"/>`,
       afro: `<circle cx="60" cy="42" r="29" fill="${hc}"/><circle cx="35" cy="54" r="13" fill="${hc}"/><circle cx="85" cy="54" r="13" fill="${hc}"/><circle cx="44" cy="25" r="11" fill="${hc}"/><circle cx="76" cy="25" r="11" fill="${hc}"/>`,
-      trenzas: braid(35) + braid(85) }[av.hair] || "";
+      trenzas: braid(35) + braid(85),
+      crespo: curls([[42, 31], [51, 26], [60, 24], [69, 26], [78, 31], [36, 40], [84, 40], [33, 50], [87, 50], [33, 61], [87, 61], [36, 71], [84, 71]], 9) }[av.hair] || "";
     const top = {
       largo: fringe, bob: fringe, coleta: `<circle cx="60" cy="26" r="10" fill="${hc}"/>` + fringe,
       corto: `<path d="M37 50 Q36 28 60 28 Q84 28 83 50 Q80 40 72 38 Q60 34 48 38 Q40 41 37 50Z" fill="${hc}"/>`,
@@ -2642,7 +2710,8 @@ export function bootKnetApp() {
       rapado: `<path d="M38 46 Q40 30 60 30 Q80 30 82 46 Q72 37 60 37 Q48 37 38 46Z" fill="${hc}" opacity=".85"/>`,
       afro: `<path d="M38 50 Q36 32 60 31 Q84 32 82 50 Q74 41 60 41 Q46 41 38 50Z" fill="${hc}"/>`,
       cresta: `<defs><linearGradient id="${id}n" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3D6BFF"/><stop offset="1" stop-color="#A100FF"/></linearGradient></defs><path d="M38 46 Q40 30 60 30 Q80 30 82 46 Q72 37 60 37 Q48 37 38 46Z" fill="${hc}" opacity=".55"/><path d="M53 42 Q50 22 55 12 Q60 20 62 10 Q66 20 69 14 Q71 26 67 42 Q60 38 53 42Z" fill="url(#${id}n)" stroke="rgba(255,255,255,.35)" stroke-width="1"/>`,
-      trenzas: `<path d="M37 54 Q36 28 60 28 Q84 28 83 54 Q76 38 61 36 L60 30 L59 36 Q44 38 37 54Z" fill="${hc}"/>`
+      trenzas: `<path d="M37 54 Q36 28 60 28 Q84 28 83 54 Q76 38 61 36 L60 30 L59 36 Q44 38 37 54Z" fill="${hc}"/>`,
+      crespo: `<path d="M38 50 Q36 30 60 30 Q84 30 82 50 Q74 42 60 42 Q46 42 38 50Z" fill="${hc}"/>` + curls([[40, 46], [44, 38], [51, 33], [60, 31], [69, 33], [76, 38], [80, 46]], 5.6)
     }[av.hair] || fringe;
     const beard = av.beard ? `<path d="M40 56 Q42 79 60 81 Q78 79 80 56 Q76 70 68 68 Q60 72 52 68 Q44 70 40 56Z" fill="${hc}"/>` : "";
     const acc = {
@@ -2665,9 +2734,11 @@ export function bootKnetApp() {
     if (avStep === 1) {
       $("#avBody").innerHTML = `<div class="mh"><div><span class="chip chip-accent">${svg("spark")}Paso 1 de 2 · Tu avatar</span><h3 id="avTitle" class="font-display font-bold text-2xl" style="margin-top:12px">Crea tu avatar del Summit</h3><p class="text-mute text-[15px]" style="margin-top:4px">Te representará en el panel y ante tus matches. Elige un estilo de partida: es solo la apariencia del avatar, no te preguntamos tu sexo ni tu género.</p></div><button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar">${svg("x")}</button></div>
         <div class="av-gender">${AV_GENDER.map(([g, l]) => `<button type="button" class="av-g" data-avgender="${g}">${avatarSVG(avDefault(g), 96)}<span class="font-display font-bold text-[17px]">${l}</span></button>`).join("")}</div>
+        <div class="av-alt"><span>${esc(t("ph.alt"))}</span><button type="button" class="btn btn-ghost btn-sm" data-avphoto>${svg("camera")}${esc(t("ph.open"))}</button></div>
         <div class="flex justify-end"><button type="button" class="btn btn-ghost btn-sm" data-close>Más tarde</button></div>`;
       return;
     }
+    if (avStep === "photo") { renderPhotoStep(); return; }
     const d = avDraft, hairs = AV_HAIR[d.gender].concat(AV_XHAIR.filter(h => ownsItem(h[0])).map(h => [h[0], "★ " + h[1]]));
     const accs = AV_ACC.concat(AV_XACC.filter(x => ownsItem(x[0])).map(x => [x[0], "★ " + x[1]]));
     $("#avBody").innerHTML = `<div class="mh"><div><span class="chip chip-accent">${svg("spark")}Paso 2 de 2 · Personaliza</span><h3 id="avTitle" class="font-display font-bold text-2xl" style="margin-top:12px">Así te verán en el Summit</h3></div><button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar">${svg("x")}</button></div>
@@ -2682,9 +2753,135 @@ export function bootKnetApp() {
           ${d.gender !== "mujer" ? `<label class="switch-row" for="avBeard"><span><b class="font-semibold">Barba</b></span><input type="checkbox" role="switch" class="switch" id="avBeard" ${d.beard ? "checked" : ""}></label>` : ""}
         </div>
       </div>
-      <div class="av-foot"><button type="button" class="btn btn-ghost btn-sm" data-avback>${svg("arrow")}Cambiar estilo</button><button type="button" class="btn btn-primary" data-avsave>${svg("check")}${A.avatar ? "Guardar cambios" : "Guardar avatar · +50 XP"}</button></div>`;
+      <div class="av-foot"><span class="flex flex-wrap gap-2"><button type="button" class="btn btn-ghost btn-sm" data-avback>${svg("arrow")}Cambiar estilo</button><button type="button" class="btn btn-ghost btn-sm" data-avphoto>${svg("camera")}${esc(t("ph.open"))}</button></span><button type="button" class="btn btn-primary" data-avsave>${svg("check")}${A.avatar ? "Guardar cambios" : "Guardar avatar · +50 XP"}</button></div>`;
   }
-  function openAvatar() { avDraft = A.avatar ? { ...A.avatar } : null; avStep = A.avatar ? 2 : 1; renderAvatarModal(); if ($("#m-avatar").hidden) openModal("avatar"); }
+  function openAvatar() { avDraft = A.avatar ? { ...A.avatar } : null; avStep = myPhoto() ? "photo" : A.avatar ? 2 : 1; phDraft = null; phView = null; renderAvatarModal(); if ($("#m-avatar").hidden) openModal("avatar"); }
+
+  /* ---- Foto de perfil en lugar del avatar (knet-frontend#40) ----
+     Subir (archivo) o tomar (cámara frontal) → recorte cuadrado 256×256 en un <canvas> (sin EXIF) y WebP, o JPEG si
+     el navegador no sabe hacer WebP, hasta quedar ≤ 40 KB (límite del servidor). Se guarda en A.photoLocal y la cola
+     la sube con PUT /api/me/photo (sendPhoto); sin cuenta se queda en este dispositivo hasta vincularla. */
+  const PHOTO_SIDE = 256, PHOTO_MAX = 40960;
+  let phDraft = null, phView = null, phCam = null;
+  const camAvailable = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext;
+  // Teléfono o tableta: «Tomar foto» abre la cámara nativa (<input capture>), que funciona también sin HTTPS y
+  // da mejor encuadre que la vista previa en el modal; en escritorio se usa getUserMedia
+  const touchPhone = () => !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+  /* Quita la foto (la pendiente de subir y la del servidor) y vuelve a verse el avatar */
+  function dropPhoto() {
+    const hadServer = !!A.photo; delete A.photoLocal; A.photo = null;
+    if (hadServer) apiRun({ t: "photo", id: "me", del: true }); else A.outbox = outbox().filter(o => o.t !== "photo");
+    save(); refresh();
+  }
+  function stopPhotoCam() { if (phCam) { phCam.getTracks().forEach(tr => tr.stop()); phCam = null; } if (phView === "cam") phView = null; }
+  async function photoFromSource(src, w, h) {
+    if (!w || !h) throw new Error("decode");
+    const side = Math.min(w, h), c = document.createElement("canvas"); c.width = c.height = PHOTO_SIDE;
+    c.getContext("2d").drawImage(src, (w - side) / 2, (h - side) / 2, side, side, 0, 0, PHOTO_SIDE, PHOTO_SIDE);
+    for (const [type, q] of [["image/webp", .78], ["image/webp", .6], ["image/jpeg", .8], ["image/jpeg", .6], ["image/jpeg", .42]]) {
+      const b = await new Promise(r => c.toBlob(r, type, q));
+      if (b && b.type === type && b.size <= PHOTO_MAX) return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(new Error("decode")); fr.readAsDataURL(b); });
+    }
+    throw new Error("big");
+  }
+  async function photoFromFile(file) {
+    if (!file || !/^image\//.test(file.type)) throw new Error("type");
+    if (file.size > 25 * 1024 * 1024) throw new Error("size");
+    const url = URL.createObjectURL(file);
+    try { const img = new Image(); img.src = url; await img.decode(); return await photoFromSource(img, img.naturalWidth, img.naturalHeight); }
+    catch (e) { throw e && ["big", "decode"].includes(e.message) ? e : new Error("decode"); }
+    finally { URL.revokeObjectURL(url); }
+  }
+  function phMsg(txt, bad) { const m = $("#phMsg"); if (m) { m.textContent = txt; m.classList.toggle("is-bad", !!bad); } }
+  function renderPhotoStep() {
+    const cur = phDraft || myPhoto(), p = PERSONAS[A.ind];
+    const face = phView === "cam" ? `<video id="phVideo" class="ph-video" playsinline muted autoplay aria-label="${esc(t("ph.camAria"))}"></video>`
+      : cur ? `<img class="me-photo" src="${esc(cur)}" alt="${esc(t("ph.previewAlt"))}" width="168" height="168">`
+      : A.avatar ? avatarSVG(A.avatar, 168) : `<span class="team-avatar" style="width:168px;height:168px;font-size:52px">${p.initials}</span>`;
+    const local = !accountReady() || !A.apiLinked;
+    const acts = phView === "cam"
+      ? `<button type="button" class="btn btn-primary" data-phshot>${svg("check")}${esc(t("ph.shoot"))}</button><button type="button" class="btn btn-ghost btn-sm" data-phcamoff>${esc(t("ph.cancel"))}</button>`
+      : `<button type="button" class="btn btn-primary btn-sm" data-phpick>${svg("image")}${esc(t("ph.upload"))}</button>
+         ${touchPhone() || camAvailable() ? `<button type="button" class="btn btn-ghost btn-sm" data-phcam>${svg("camera")}${esc(t("ph.camera"))}</button>` : ""}
+         ${myPhoto() && !phDraft ? `<button type="button" class="btn btn-ghost btn-sm" data-phdel>${esc(t("ph.remove"))}</button>` : ""}
+         <input type="file" id="phFile" accept="image/*" hidden><input type="file" id="phCap" accept="image/*" capture="user" hidden>`;
+    $("#avBody").innerHTML = `<div class="mh"><div><span class="chip chip-accent">${svg("camera")}${esc(t("ph.chip"))}</span><h3 id="avTitle" class="font-display font-bold text-2xl" style="margin-top:12px">${esc(t("ph.title"))}</h3><p class="text-mute text-[15px]" style="margin-top:4px">${esc(t("ph.sub"))}</p></div><button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar">${svg("x")}</button></div>
+      <div class="ph-step">
+        <div class="av-preview"><div class="av-halo ph-face">${face}</div><div class="font-display font-bold text-lg" style="margin-top:12px">${esc(p.name)}</div></div>
+        <div class="ph-side">
+          ${phView === "confirm" ? `<div class="ph-confirm" role="group" aria-labelledby="phConfirmT">
+            <h4 id="phConfirmT" class="font-display font-bold text-lg" tabindex="-1">${esc(t("ph.confirmTitle"))}</h4>
+            <p class="text-[14px] text-mute">${esc(t(A.avatar ? "ph.confirmBody" : "ph.confirmBodyNew"))}</p>
+            <div class="ph-acts"><button type="button" class="btn btn-primary btn-sm" data-phavyes>${svg("check")}${esc(t("ph.confirmYes"))}</button><button type="button" class="btn btn-ghost btn-sm" data-phavno>${esc(t("ph.confirmNo"))}</button></div>
+          </div>` : `<div class="ph-acts">${acts}</div>
+          <p id="phMsg" class="ph-msg text-[13px] text-mute" role="status">${phDraft ? esc(t("ph.ready")) : ""}</p>
+          ${local ? `<p class="text-[12.5px] text-mute">${esc(t("ph.localNote"))}</p>` : ""}`}
+        </div>
+      </div>
+      <div class="av-foot">${phView === "confirm" ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-phavatar>${svg("arrow")}${esc(t(A.avatar ? "ph.useAvatar" : "ph.makeAvatar"))}</button>`}${phDraft && phView !== "confirm" ? `<button type="button" class="btn btn-primary" data-phsave>${svg("check")}${esc(t("ph.save"))}</button>` : ""}</div>`;
+    if (phView === "cam" && phCam) { const v = $("#phVideo"); v.srcObject = phCam; v.play().catch(() => {}); }
+  }
+  async function startPhotoCam() {
+    stopPhotoCam(); phView = "cam"; renderPhotoStep(); phMsg(t("ph.camWait"));
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 720 } }, audio: false }); }
+    catch (e) { phView = null; renderPhotoStep(); phMsg(t(e && e.name === "NotAllowedError" ? "ph.camDenied" : "ph.camError"), true); return; }
+    if ($("#m-avatar").hidden || phView !== "cam" || avStep !== "photo") { stream.getTracks().forEach(tr => tr.stop()); return; }
+    phCam = stream; renderPhotoStep(); phMsg(t("ph.camReady"));
+  }
+  const PH_ERR = { type: "ph.errType", size: "ph.errSize", big: "ph.errBig", decode: "ph.errDecode" };
+  $("#m-avatar").addEventListener("change", async (e) => {
+    if (e.target.id !== "phFile" && e.target.id !== "phCap") return;
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    phMsg(t("ph.working"));
+    try { phDraft = await photoFromFile(f); renderPhotoStep(); const s = $("[data-phsave]"); if (s) s.focus(); }
+    catch (err) { phMsg(t(PH_ERR[err && err.message] || "ph.errDecode"), true); }
+  });
+  $("#m-avatar").addEventListener("click", async (e) => {
+    if (e.target.closest("[data-avphoto]")) {
+      avStep = "photo"; phDraft = null; phView = null; renderAvatarModal();
+      const b = $("[data-phpick]"); if (b) b.focus({ preventScroll: true }); // en el teléfono el paso empieza arriba, con el título a la vista
+      $("#avBody").scrollTop = 0; $("#m-avatar").scrollTop = 0; return;
+    }
+    if (avStep !== "photo") return;
+    if (e.target.closest("[data-phpick]")) { const i = $("#phFile"); if (i) { i.value = ""; i.click(); } return; }
+    if (e.target.closest("[data-phcam]")) {
+      if (touchPhone()) { const i = $("#phCap"); if (i) { i.value = ""; i.click(); } return; }
+      startPhotoCam(); return;
+    }
+    if (e.target.closest("[data-phcamoff]")) { stopPhotoCam(); renderPhotoStep(); return; }
+    if (e.target.closest("[data-phshot]")) {
+      const v = $("#phVideo"); if (!v || !v.videoWidth) return;
+      try { phDraft = await photoFromSource(v, v.videoWidth, v.videoHeight); stopPhotoCam(); renderPhotoStep(); const s = $("[data-phsave]"); if (s) s.focus(); }
+      catch (err) { phMsg(t(PH_ERR[err && err.message] || "ph.errDecode"), true); }
+      return;
+    }
+    // «Usar mi avatar»: con avatar, la foto se quita ya (la foto siempre se ve por encima del avatar); sin avatar,
+    // se quita al guardar el que cree (data-avsave)
+    // Con una foto guardada, primero se pregunta (vista «confirm» del paso)
+    if (e.target.closest("[data-phavatar]")) {
+      stopPhotoCam(); phDraft = null;
+      if (myPhoto()) { phView = "confirm"; renderPhotoStep(); const h = $("#phConfirmT"); if (h) h.focus(); return; }
+      avStep = A.avatar ? 2 : 1; avDraft = A.avatar ? { ...A.avatar } : null; renderAvatarModal(); return;
+    }
+    if (e.target.closest("[data-phavno]")) { phView = null; renderPhotoStep(); const b = $("[data-phavatar]"); if (b) b.focus(); return; }
+    if (e.target.closest("[data-phavyes]")) {
+      phView = null;
+      if (A.avatar) { dropPhoto(); toast(`<b>${esc(t("ph.removed"))}</b>`, "users"); }
+      avStep = A.avatar ? 2 : 1; avDraft = A.avatar ? { ...A.avatar } : null; renderAvatarModal(); return;
+    }
+    if (e.target.closest("[data-phsave]") && phDraft) {
+      A.photoLocal = phDraft; phDraft = null; save();
+      closeModal($("#m-avatar")); refresh();
+      toast(`<b>${esc(t("ph.saved"))}</b>${accountReady() && A.apiLinked ? "" : `<div class="text-[13px] text-mute">${esc(t("ph.savedLocal"))}</div>`}`, "users");
+      apiRun({ t: "photo", id: "me" });
+      return;
+    }
+    if (e.target.closest("[data-phdel]")) {
+      dropPhoto(); toast(`<b>${esc(t("ph.removed"))}</b>`, "users");
+      avStep = A.avatar ? 2 : 1; avDraft = A.avatar ? { ...A.avatar } : null; renderAvatarModal();
+    }
+  });
   $("#m-avatar").addEventListener("click", (e) => {
     const g = e.target.closest("[data-avgender]");
     if (g) { const gen = g.dataset.avgender; avDraft = avDraft ? { ...avDraft, gender: gen, hair: AV_HAIR[gen].some(h => h[0] === avDraft.hair) || ownsItem(avDraft.hair) ? avDraft.hair : AV_HAIR[gen][0][0], beard: gen === "mujer" ? false : avDraft.beard } : avDefault(gen); avStep = 2; renderAvatarModal(); const f = $("#avBody .av-form button"); if (f) f.focus(); return; }
@@ -2694,7 +2891,9 @@ export function bootKnetApp() {
     if (e.target.closest("[data-avsave]")) {
       const firstTime = !A.avatar, draft = { ...avDraft };
       closeModal($("#m-avatar"));
+      if (myPhoto()) dropPhoto(); // guardar un avatar = elegir el avatar en lugar de la foto
       if (firstTime) award(() => { A.avatar = draft; }, 50, "Avatar creado", "users"); else { A.avatar = draft; save(); toast("<b>Avatar actualizado</b>", "users"); refresh(); }
+      apiPatchProfile(["avatar"]);
     }
   });
   $("#m-avatar").addEventListener("change", (e) => { if (e.target.id === "avBeard") { avDraft.beard = e.target.checked; renderAvatarModal(); const b = $("#avBeard"); if (b) b.focus(); } });
@@ -2710,6 +2909,8 @@ export function bootKnetApp() {
   }
   /* Avatar que abre el perfil (issue #39): botón accesible con nombre; sin ficha de la API queda decorativo */
   function avProf(n, cls, style, inner, on) {
+    const ph = A.people && A.people[n] && A.people[n].photo; // otro usuario con foto de perfil: se ve en lugar de sus iniciales
+    if (ph && /^https?:\/\//.test(ph)) { inner = `<img class="peer-photo" src="${esc(ph)}" alt="" decoding="async" loading="lazy">`; cls += " has-photo"; }
     return on ? `<button type="button" class="${cls} av-prof" data-avprof="${esc(n)}" aria-label="${esc(t("dm.profile").replace("{0}", nm(n)))}" title="${esc(t("dm.profile").replace("{0}", nm(n)))}" style="${style}">${inner}</button>`
       : `<span class="${cls}" style="${style}">${inner}</span>`;
   }
@@ -4947,7 +5148,8 @@ export function bootKnetApp() {
     const p = PERSONAS[ind], d = IND[ind];
     if (reset) A.chat.push({ who: "ai", html: `Hola, ${esc(first(p.name))}. Configuré tu Summit para ${esc(d.role)} en ${d.label}: 4 sesiones y 3 misiones activas. Tus matches aparecerán cuando haya asistentes reales afines. ¿En qué te ayudo?` });
     save();
-    if (serverWins) { const body = profileToApi(); (body ? api.updateMe(body) : Promise.resolve()).catch((e) => apiLog("no se pudo completar el perfil en el servidor", e)).finally(() => syncFromApi()); }
+    // Cuenta que ya existía: su avatar manda (applyServerUser lo baja; si no tiene, se sube el de este navegador)
+    if (serverWins) { const body = profileToApi(Object.keys(API_FIELD).concat("graphRole")); (body ? api.updateMe(body) : Promise.resolve()).catch((e) => apiLog("no se pudo completar el perfil en el servidor", e)).finally(() => syncFromApi()); }
     else syncFromApi();
     consentGiven = null; closeModal(modal);
     const msg = { mcp: "Perfil importado vía MCP", manual: "Perfil creado manualmente", mixed: "Perfil completado: LinkedIn + datos tuyos" }[via];
@@ -5333,11 +5535,11 @@ export function bootKnetApp() {
       return; }
     if (a === "rwmore") { rwMore = !rwMore; refresh(); const t = $(rwMore ? "#rwMore" : "#rewardsCard"); if (t) { scrollToEl(t); if (rwMore) flash(t); } return; }
     if (a === "itemclaim") { const it = AV_XHAIR.concat(AV_XACC).find(x => x[0] === v); if (!it || A.xp < it[2] || ownsItem(v)) return; A.items = (A.items || []).concat(v); save(); toast(`<b>¡Recompensa reclamada!</b><div class="text-[13px] text-mute">${it[1]} ya está disponible para tu avatar.</div>`, "trophy"); refresh(); return; }
-    if (a === "itemon") { if (!ownsItem(v)) return; if (!A.avatar) { toast("<b>Primero crea tu avatar</b><div class='text-[13px] text-mute'>Luego podrás usar tus recompensas.</div>", "users"); openAvatar(); return; } const isHair = AV_XHAIR.some(h => h[0] === v); A.avatar = { ...A.avatar, [isHair ? "hair" : "acc"]: v }; save(); toast(`<b>${(AV_XHAIR.concat(AV_XACC).find(x => x[0] === v) || [])[1]} equipado</b>`, "star"); refresh(); return; }
-    if (a === "itemoff") { if (!A.avatar) return; const isHair = AV_XHAIR.some(h => h[0] === v); A.avatar = { ...A.avatar, [isHair ? "hair" : "acc"]: isHair ? AV_HAIR[A.avatar.gender][0][0] : "ninguno" }; save(); refresh(); return; }
-    if (a === "frameclaim") { const f = FRAMES.find(x => x.id === v); if (!f || A.xp < f.xp) return; A.frames = (A.frames || []).concat(v); A.frame = v; save(); toast(`<b>¡Recompensa reclamada!</b><div class="text-[13px] text-mute">${f.name} ya está en tu avatar.</div>`, "trophy"); refresh(); const c = $("#rewardsCard"); if (c) flash(c); return; }
-    if (a === "frameon") { A.frame = v; save(); toast(`<b>Marco equipado</b>`, "star"); refresh(); return; }
-    if (a === "frameoff") { A.frame = null; save(); refresh(); return; }
+    if (a === "itemon") { if (!ownsItem(v)) return; if (!A.avatar) { toast("<b>Primero crea tu avatar</b><div class='text-[13px] text-mute'>Luego podrás usar tus recompensas.</div>", "users"); openAvatar(); return; } const isHair = AV_XHAIR.some(h => h[0] === v); A.avatar = { ...A.avatar, [isHair ? "hair" : "acc"]: v }; save(); apiPatchProfile(["avatar"]); toast(`<b>${(AV_XHAIR.concat(AV_XACC).find(x => x[0] === v) || [])[1]} equipado</b>`, "star"); refresh(); return; }
+    if (a === "itemoff") { if (!A.avatar) return; const isHair = AV_XHAIR.some(h => h[0] === v); A.avatar = { ...A.avatar, [isHair ? "hair" : "acc"]: isHair ? AV_HAIR[A.avatar.gender][0][0] : "ninguno" }; save(); apiPatchProfile(["avatar"]); refresh(); return; }
+    if (a === "frameclaim") { const f = FRAMES.find(x => x.id === v); if (!f || A.xp < f.xp) return; A.frames = (A.frames || []).concat(v); A.frame = v; save(); apiPatchProfile(["avatar"]); toast(`<b>¡Recompensa reclamada!</b><div class="text-[13px] text-mute">${f.name} ya está en tu avatar.</div>`, "trophy"); refresh(); const c = $("#rewardsCard"); if (c) flash(c); return; }
+    if (a === "frameon") { A.frame = v; save(); apiPatchProfile(["avatar"]); toast(`<b>Marco equipado</b>`, "star"); refresh(); return; }
+    if (a === "frameoff") { A.frame = null; save(); apiPatchProfile(["avatar"]); refresh(); return; }
     if (a === "complete") { const m = missionPool().find(x => x.id === v); if (!m || A.done.includes(v)) return; award(() => A.done.push(v), m.xp, `Misión completada · ${m.title}`); apiRun({ t: "mission", id: v }); return; }
     if (a === "nfc") { b.classList.remove("tapped"); void b.offsetWidth; b.classList.add("tapped"); setTimeout(() => award(() => {}, 25, "Toque NFC registrado", "nfc"), 120); return; }
     if (a === "flip") { b.classList.toggle("flipped"); return; }

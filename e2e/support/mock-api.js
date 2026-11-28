@@ -3,6 +3,7 @@
  * - state.offline = true → la petición falla como sin red (el frontend lanza ApiOffline).
  * - state.log: [{ method, path, auth }] en el orden en que llegaron (para comprobar la cola outbox).
  * - state.deleteMode: "ok" | "demo" (403 demo_account) para «Revocar y borrar mis datos».
+ * - state.photos: [{ type, size }] de cada PUT /api/me/photo (la foto vigente queda en state.photo).
  * El build de las pruebas apunta VITE_API_URL a MOCK_API (ver playwright.config.js).
  */
 export const MOCK_API = "http://api.knet.test";
@@ -44,6 +45,8 @@ export async function installMockApi(page, opts = {}) {
     peerRequests: [],        // cuerpos de POST /api/me/connections con peerUserId
     connSeq: 0,
     profilePatches: [],      // cuerpos de PATCH /api/me
+    photos: [],              // { type, size } de cada PUT /api/me/photo
+    photo: null,             // { type, bytes, v } foto vigente (GET /api/users/:id/photo)
     coffees: [],
     coffeeXp: 0,             // veces que el servidor sumó los +50 XP de un café
     messages: [],
@@ -180,8 +183,27 @@ export async function installMockApi(page, opts = {}) {
     if (path === "/api/me" && method === "GET") return json(200, me());
     if (path === "/api/me" && method === "PATCH") {
       state.profilePatches.push(body);
-      for (const k of ["name", "role", "company", "industry", "seniority", "location", "interests", "graphRole"]) if (body[k] !== undefined) state.user[k] = body[k];
+      for (const k of ["name", "role", "company", "industry", "seniority", "location", "interests", "graphRole", "avatar"]) if (body[k] !== undefined) state.user[k] = body[k];
       return json(200, { user: state.user });
+    }
+    // Foto de perfil (knet-backend#28): binario WebP/JPEG ≤ 40 KB
+    if (path === "/api/me/photo" && method === "PUT") {
+      const bytes = req.postDataBuffer() || Buffer.alloc(0), type = req.headers()["content-type"] || "";
+      state.photos.push({ type, size: bytes.length });
+      if (!["image/webp", "image/jpeg"].includes(type)) return json(400, { error: "photo_type", message: "Formato no permitido: solo WebP o JPEG" });
+      if (bytes.length > 40960) return json(413, { error: "photo_too_large", message: "La foto no puede pasar de 40 KB" });
+      state.photo = { type, bytes, v: Date.now() };
+      Object.assign(state.user, { photoUrl: `/api/users/${USER_ID}/photo?v=${state.photo.v}`, photoSource: "upload" });
+      return json(200, { user: state.user });
+    }
+    if (path === "/api/me/photo" && method === "DELETE") {
+      state.photo = null;
+      Object.assign(state.user, { photoUrl: null, photoSource: null });
+      return json(200, { user: state.user });
+    }
+    if (path === `/api/users/${USER_ID}/photo` && method === "GET") {
+      if (!state.photo) return json(404, { error: "not_found", message: "No hay foto" });
+      return route.fulfill({ status: 200, headers: { "Content-Type": state.photo.type }, body: state.photo.bytes });
     }
     if (path === "/api/me" && method === "DELETE") {
       if (state.deleteMode === "demo") return json(403, { error: "demo_account", message: "Las cuentas demo son compartidas" });

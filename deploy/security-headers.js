@@ -5,7 +5,8 @@
  *
  * - script-src 'self': el build de Vite no usa scripts inline ni eval.
  * - style-src 'unsafe-inline': el motor pinta estilos en atributos style (paneles, barras, avatar).
- * - img-src https:: fotos de perfil de LinkedIn. connect-src: la propia web + el origen de la API.
+ * - img-src https:: fotos de perfil de LinkedIn; + el origen de la API (foto subida, GET /api/users/:id/photo,
+ *   que en desarrollo y en las E2E va por http). connect-src: la propia web + el origen de la API.
  */
 export function contentSecurityPolicy({ apiOrigin = "", production = true } = {}) {
   const connect = ["'self'", production ? "https:" : "", apiOrigin].filter(Boolean).join(" ");
@@ -14,7 +15,7 @@ export function contentSecurityPolicy({ apiOrigin = "", production = true } = {}
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https:",
+    ["img-src 'self' data: blob: https:", apiOrigin].filter(Boolean).join(" "),
     `connect-src ${connect}`,
     "worker-src 'self' blob:",
     "frame-src 'none'",

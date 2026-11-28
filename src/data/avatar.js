@@ -8,7 +8,7 @@ export const AV_HAIRC = [["#1F1A17", "Negro"], ["#5A3825", "Castaño"], ["#A0522
 
 export const AV_OUT = [["#A100FF", "Morado KNET"], ["#7500C0", "Índigo"], ["#2F55E0", "Cian"], ["#10B981", "Esmeralda"], ["#CBD5E1", "Perla"]];
 
-export const AV_HAIR = { mujer: [["largo", "Largo"], ["bob", "Bob"], ["coleta", "Moño"]], hombre: [["corto", "Corto"], ["ondulado", "Ondulado"], ["rapado", "Rapado"]] };
+export const AV_HAIR = { mujer: [["largo", "Largo"], ["bob", "Bob"], ["coleta", "Moño"], ["crespo", "Crespo"]], hombre: [["corto", "Corto"], ["ondulado", "Ondulado"], ["rapado", "Rapado"], ["crespo", "Crespo"]] };
 
 export const AV_ACC = [["ninguno", "Ninguno"], ["gafas", "Gafas"], ["audifonos", "Audífonos"], ["credencial", "Credencial NFC"]];
 
