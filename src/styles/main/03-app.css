@@ -386,7 +386,7 @@ body.is-app .motto { margin-top: 16px; }
 .ph-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 @media (max-width: 560px) { .ph-acts { justify-content: center; } }
 .ph-msg.is-bad { color: var(--t-rose, #F87171); }
-.av-foot [data-avback] svg { transform: rotate(180deg); }
+.av-foot [data-avback] svg, .av-foot [data-phavatar] svg { transform: rotate(180deg); }
 .mission.special.done { border-color: rgba(16,185,129,.4); background: rgba(16,185,129,.06); }
 .exp-opts { grid-column: 1 / -1; display: grid; gap: 8px; grid-template-columns: minmax(0,1fr); margin-top: 4px; animation: toastIn .3s cubic-bezier(.2,.8,.2,1) both; }
 @media (min-width: 640px) { .exp-opts { grid-template-columns: repeat(3, minmax(0,1fr)); } }
