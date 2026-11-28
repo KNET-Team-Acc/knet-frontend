@@ -24,6 +24,7 @@ import { COFFEE_SLOTS, QR_PLACES, SUMMIT_POOL } from "@/data/networking.js";
 import { AV_SKIN, AV_HAIRC, AV_OUT, AV_HAIR, AV_ACC, AV_XHAIR, AV_XACC, AV_GENDER } from "@/data/avatar.js";
 import { SV_ASPECTS, SV_BEST, SV_FACES } from "@/data/survey.js";
 import { PDF_MAP, PDF_FONTS } from "@/data/pdf-fonts.js";
+import { queueOp as queueOpIn, flushQueue, moveXp as moveXpIn, adoptServerAction as adoptServerActionIn, sha256, verifyChain } from "./sync-core.js";
 import { api, ApiError, isOffline, API_URL, getUserId, setUserId, apiEnabled, hasSession, sessionUserId, sessionEmail, clearSession, accountAvailable, onApiEvent, streamUrl, qrTokenExpiry } from "@/services/api.js";
 import qrcode from "qrcode-generator";
 import { createOrganizer } from "@/lib/engine/organizer.js";
@@ -713,7 +714,7 @@ export function bootKnetApp() {
   const synced = (key) => (A.xpSynced ||= []).includes(key);
   /* Cuenta con la que se sincroniza este perfil: la sesión (si es la suya) o, en desarrollo, X-User-Id / demo */
   const accountReady = () => accountAvailable() && (!hasSession() || A.accountId === sessionUserId());
-  function queueOp(op) { A.outbox = outbox().filter(o => !(o.t === op.t && o.id === op.id)).concat([op]); save(); }
+  function queueOp(op) { queueOpIn(A, op); save(); } // lógica en sync-core.js (probada con Vitest)
 
   function profileToApi(fields) {
     const pr = A.profile; if (!pr) return null;
@@ -914,12 +915,9 @@ export function bootKnetApp() {
   }
   /* La acción `key` ya cuenta en el servidor: sus `amount` XP salen de xpLocal (una sola vez).
      serverXp = total real del servidor si se conoce; si no, el próximo sync lo corrige. */
-  function moveXp(key, amount, serverXp) {
-    if (!synced(key)) { A.xpSynced.push(key); A.xpLocal = Math.max(0, A.xpLocal - amount); }
-    if (typeof serverXp === "number") A.xp = serverXp + A.xpLocal;
-  }
+  function moveXp(key, amount, serverXp) { moveXpIn(A, key, amount, serverXp); } // sync-core.js
   /* El servidor ya tenía la acción: si también es local, su XP local sobra; si no, solo se marca */
-  function adoptServerAction(key, amount, isLocal) { if (isLocal) moveXp(key, amount, null); else if (!synced(key)) A.xpSynced.push(key); }
+  function adoptServerAction(key, amount, isLocal) { adoptServerActionIn(A, key, amount, isLocal); }
   const missionXp = (code) => { const m = missionPool().find(x => x.id === code); return m ? m.xp : 0; };
   async function sendMission(code) {
     try { const r = await api.completeMission(code); moveXp("mission:" + code, missionXp(code), r.xp); return "ok"; }
@@ -1137,12 +1135,9 @@ export function bootKnetApp() {
     return "ok";
   }
   const sendOp = (op) => (SEND[op.t] ? SEND[op.t](op) : Promise.resolve("ok"));
-  async function flushOutbox() {
-    for (const op of outbox().slice()) {
-      try { await sendOp(op); }
-      catch (e) { if (isOffline(e)) throw e; apiLog(`operación descartada (${op.t} ${op.id})`, e); }
-      A.outbox = outbox().filter(o => o !== op); save();
-    }
+  /* Reenvía la cola en orden (sync-core.js): un error de red la detiene; un rechazo del servidor descarta la operación */
+  function flushOutbox() {
+    return flushQueue(() => A, sendOp, isOffline, { onDrop: (op, e) => apiLog(`operación descartada (${op.t} ${op.id})`, e), onStep: save });
   }
   /* Primera vinculación de esta sesión local con la API: el navegador manda */
   async function linkLocalToApi() {
@@ -4838,7 +4833,6 @@ export function bootKnetApp() {
   const LEGAL_IDS = Object.keys(DOCS);
   
   const docText = (id) => { const t = document.createElement("div"); t.innerHTML = DOCS[id].html(); return `${DOCS[id].title}\nVersión ${LEGAL.version} · vigente desde ${LEGAL.vigencia}\n${t.textContent.replace(/\s+/g, " ").trim()}`; };
-  async function sha256(t) { try { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join(""); } catch (e) { return "no-disponible"; } }
   const hashesReady = Promise.all(LEGAL_IDS.map(async id => { DOC_HASH[id] = await sha256(docText(id)); }));
   const docRef = (id) => ({ documento: DOCS[id].title, version: LEGAL.version, vigencia: LEGAL.vigencia, huellaSHA256: DOC_HASH[id] || "calculando" });
   const CHECK_TXT = {
@@ -4938,7 +4932,6 @@ export function bootKnetApp() {
     if (!opts.savedOnServer) await sendPendingConsents(local);
     return rec;
   }
-  async function verifyChain(evts) { let prevHash = null, ok = true; for (const r of evts) { const { hash, almacenamiento, errorServidor, api: _mark, _cuenta, ...rest } = r; const calc = await sha256(JSON.stringify(rest)); if (calc !== hash || (prevHash && r.hashAnterior !== prevHash)) ok = false; prevHash = hash; } return ok; }
   /* Registro del servidor → forma de las filas locales (los cambios de permiso que registra PATCH /api/me no traen details) */
   function fromApiConsent(c) {
     const p = c.payload || {}, d = p.details || {};
