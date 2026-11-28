@@ -116,7 +116,7 @@ export async function installMockApi(page, opts = {}) {
     if (sub === "registrations" && method === "GET") {
       const limit = Number(query.get("limit") || 50), offset = Number(query.get("offset") || 0), total = e.regs.length;
       // Como el backend: el correo solo para el admin
-      const rows = e.regs.slice(offset, offset + limit).map((r) => (state.user.accountRole === "admin" ? r : (({ email, ...x }) => x)(r)));
+      const rows = e.regs.slice(offset, offset + limit).map((r) => { if (state.user.accountRole === "admin") return r; const x = { ...r }; delete x.email; return x; });
       return [200, { eventId: e.id, total, capacity: e.capacity ?? null, full: e.capacity != null && total >= e.capacity, limit, offset, registrations: rows }];
     }
     if (sub === "surveys" && method === "GET") {
