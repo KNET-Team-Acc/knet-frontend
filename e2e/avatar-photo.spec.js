@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, devices } from "@playwright/test";
 import { installMockApi, seedSession, engineState, goOnline, USER_ID } from "./support/mock-api.js";
 import { dismissOverlays } from "./support/ui.js";
 
@@ -176,4 +176,27 @@ test("sin avatar: con foto, crear un avatar lo deja en lugar de la foto", async 
   await expect.poll(() => api.log.filter((r) => r.method === "DELETE" && r.path === "/api/me/photo").length).toBe(1);
   await expect.poll(() => api.user.avatar && api.user.avatar.gender).toBe("neutro");
   await expect(page.locator("#userChip .av-svg")).toHaveCount(1);
+});
+
+test.describe("en un teléfono", () => {
+  test.use({ viewport: devices["Pixel 7"].viewport, hasTouch: true, isMobile: true, userAgent: devices["Pixel 7"].userAgent });
+
+  test("«Tomar foto» abre la cámara del teléfono (capture) y la foto se sube comprimida", async ({ page }) => {
+    const api = await installMockApi(page);
+    await seedSession(page, { extra: { avatar: { ...AVATAR } } });
+    await page.goto("/#perfil");
+    await waitSync(api);
+    await dismissOverlays(page, 300);
+    await page.locator("#appPanel [data-avedit]:visible").first().tap();
+    await page.locator("#m-avatar [data-avphoto]").first().tap();
+    await expect(page.locator("#avTitle")).toBeInViewport(); // el paso empieza arriba
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator("#m-avatar [data-phcam]").tap()]);
+    expect(await chooser.element().getAttribute("capture")).toBe("user");
+    await expect(page.locator("#phVideo")).toHaveCount(0); // sin vista previa de getUserMedia: cámara nativa
+    await chooser.setFiles(await pngFile(page));
+    await page.locator("#m-avatar [data-phsave]").tap();
+    await expect.poll(() => api.photos.length).toBe(1);
+    expect(api.photos[0].type).toBe("image/webp");
+    expect(api.photos[0].size).toBeLessThanOrEqual(40960);
+  });
 });

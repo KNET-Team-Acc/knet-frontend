@@ -2764,6 +2764,9 @@ export function bootKnetApp() {
   const PHOTO_SIDE = 256, PHOTO_MAX = 40960;
   let phDraft = null, phView = null, phCam = null;
   const camAvailable = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext;
+  // Teléfono o tableta: «Tomar foto» abre la cámara nativa (<input capture>), que funciona también sin HTTPS y
+  // da mejor encuadre que la vista previa en el modal; en escritorio se usa getUserMedia
+  const touchPhone = () => !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
   /* Quita la foto (la pendiente de subir y la del servidor) y vuelve a verse el avatar */
   function dropPhoto() {
     const hadServer = !!A.photo; delete A.photoLocal; A.photo = null;
@@ -2799,9 +2802,9 @@ export function bootKnetApp() {
     const acts = phView === "cam"
       ? `<button type="button" class="btn btn-primary" data-phshot>${svg("check")}${esc(t("ph.shoot"))}</button><button type="button" class="btn btn-ghost btn-sm" data-phcamoff>${esc(t("ph.cancel"))}</button>`
       : `<button type="button" class="btn btn-primary btn-sm" data-phpick>${svg("image")}${esc(t("ph.upload"))}</button>
-         ${camAvailable() ? `<button type="button" class="btn btn-ghost btn-sm" data-phcam>${svg("camera")}${esc(t("ph.camera"))}</button>` : ""}
+         ${touchPhone() || camAvailable() ? `<button type="button" class="btn btn-ghost btn-sm" data-phcam>${svg("camera")}${esc(t("ph.camera"))}</button>` : ""}
          ${myPhoto() && !phDraft ? `<button type="button" class="btn btn-ghost btn-sm" data-phdel>${esc(t("ph.remove"))}</button>` : ""}
-         <input type="file" id="phFile" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*" hidden>`;
+         <input type="file" id="phFile" accept="image/*" hidden><input type="file" id="phCap" accept="image/*" capture="user" hidden>`;
     $("#avBody").innerHTML = `<div class="mh"><div><span class="chip chip-accent">${svg("camera")}${esc(t("ph.chip"))}</span><h3 id="avTitle" class="font-display font-bold text-2xl" style="margin-top:12px">${esc(t("ph.title"))}</h3><p class="text-mute text-[15px]" style="margin-top:4px">${esc(t("ph.sub"))}</p></div><button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar">${svg("x")}</button></div>
       <div class="ph-step">
         <div class="av-preview"><div class="av-halo ph-face">${face}</div><div class="font-display font-bold text-lg" style="margin-top:12px">${esc(p.name)}</div></div>
@@ -2828,17 +2831,24 @@ export function bootKnetApp() {
   }
   const PH_ERR = { type: "ph.errType", size: "ph.errSize", big: "ph.errBig", decode: "ph.errDecode" };
   $("#m-avatar").addEventListener("change", async (e) => {
-    if (e.target.id !== "phFile") return;
+    if (e.target.id !== "phFile" && e.target.id !== "phCap") return;
     const f = e.target.files && e.target.files[0]; if (!f) return;
     phMsg(t("ph.working"));
     try { phDraft = await photoFromFile(f); renderPhotoStep(); const s = $("[data-phsave]"); if (s) s.focus(); }
     catch (err) { phMsg(t(PH_ERR[err && err.message] || "ph.errDecode"), true); }
   });
   $("#m-avatar").addEventListener("click", async (e) => {
-    if (e.target.closest("[data-avphoto]")) { avStep = "photo"; phDraft = null; phView = null; renderAvatarModal(); const b = $("[data-phpick]"); if (b) b.focus(); return; }
+    if (e.target.closest("[data-avphoto]")) {
+      avStep = "photo"; phDraft = null; phView = null; renderAvatarModal();
+      const b = $("[data-phpick]"); if (b) b.focus({ preventScroll: true }); // en el teléfono el paso empieza arriba, con el título a la vista
+      $("#avBody").scrollTop = 0; $("#m-avatar").scrollTop = 0; return;
+    }
     if (avStep !== "photo") return;
     if (e.target.closest("[data-phpick]")) { const i = $("#phFile"); if (i) { i.value = ""; i.click(); } return; }
-    if (e.target.closest("[data-phcam]")) { startPhotoCam(); return; }
+    if (e.target.closest("[data-phcam]")) {
+      if (touchPhone()) { const i = $("#phCap"); if (i) { i.value = ""; i.click(); } return; }
+      startPhotoCam(); return;
+    }
     if (e.target.closest("[data-phcamoff]")) { stopPhotoCam(); renderPhotoStep(); return; }
     if (e.target.closest("[data-phshot]")) {
       const v = $("#phVideo"); if (!v || !v.videoWidth) return;
