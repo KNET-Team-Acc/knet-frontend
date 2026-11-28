@@ -97,13 +97,14 @@
 .org-tr { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, .7fr); gap: 12px; align-items: center; padding: 11px 14px; font-size: 14px; border-top: 1px solid var(--line-strong); }
 .org-tr:first-child { border-top: 0; }
 .org-th { font-family: var(--f-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: rgba(var(--w-rgb),.03); }
+.org-table.no-mail .org-tr { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.5fr) minmax(0, .7fr); }
 .org-tr > span { min-width: 0; overflow-wrap: anywhere; }
 .org-td-e { color: var(--muted); }
 .org-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
 @media (max-width: 720px) {
   .org-table { border: 0; gap: 10px; border-radius: 0; overflow: visible; }
   .org-th { display: none; }
-  .org-tr { grid-template-columns: 1fr; gap: 4px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 14px; }
+  .org-tr, .org-table.no-mail .org-tr { grid-template-columns: 1fr; gap: 4px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 14px; }
   .org-tr:first-child { border-top: 1px solid var(--line-strong); }
   .org-tr > span:not(.org-td-n)::before { content: attr(data-l) " · "; color: var(--muted); font-size: 12px; }
 }

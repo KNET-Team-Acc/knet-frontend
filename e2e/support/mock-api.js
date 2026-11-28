@@ -115,7 +115,9 @@ export async function installMockApi(page, opts = {}) {
     if (sub === "unpublish") { e.status = "draft"; return [200, { event: adminView(e) }]; }
     if (sub === "registrations" && method === "GET") {
       const limit = Number(query.get("limit") || 50), offset = Number(query.get("offset") || 0), total = e.regs.length;
-      return [200, { eventId: e.id, total, capacity: e.capacity ?? null, full: e.capacity != null && total >= e.capacity, limit, offset, registrations: e.regs.slice(offset, offset + limit) }];
+      // Como el backend: el correo solo para el admin
+      const rows = e.regs.slice(offset, offset + limit).map((r) => (state.user.accountRole === "admin" ? r : (({ email, ...x }) => x)(r)));
+      return [200, { eventId: e.id, total, capacity: e.capacity ?? null, full: e.capacity != null && total >= e.capacity, limit, offset, registrations: rows }];
     }
     if (sub === "surveys" && method === "GET") {
       const sv = e.surveys, dist = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }; sv.forEach((r) => { dist[r.rating]++; });

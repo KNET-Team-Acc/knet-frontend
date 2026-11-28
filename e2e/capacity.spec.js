@@ -12,7 +12,7 @@ const reg = (n, extra = {}) => ({ userId: `99999999-0000-4000-8000-${String(n).p
 const EV = {
   id: "o000000036", name: "Foro de Datos 2027", city: "Bogotá", description: "Evento de prueba del aforo y las calificaciones.", status: "published",
   days: DAYS, info: INFO, tags: ["Datos", "IA"], industries: ["tech"], capacity: 3,
-  regs: [reg(1, { email: "=HYPERLINK(\"x\")" }), reg(2), reg(3)],
+  regs: [reg(1, { company: "=HYPERLINK(\"x\")" }), reg(2), reg(3)],
   surveys: [
     { sessionCode: null, sessionTitle: null, rating: 5, answers: { aspects: {}, nps: 9, best: ["Las charlas"] }, comment: "Muy útil", createdAt: "2027-06-12T10:00:00Z" },
     { sessionCode: "o000000036:0:0", sessionTitle: "Apertura", rating: 3, answers: { aspects: {}, nps: null, best: [] }, comment: "", createdAt: "2027-06-12T11:00:00Z" },
@@ -40,13 +40,17 @@ test("organizador: ve el aforo lleno, la lista de inscritos (con CSV) y las cali
   await item.locator('[data-org="regs"]').click();
   await expect(card(page).locator(".pcard-t")).toHaveText(EV.name);
   await expect(card(page).locator(".org-tr:not(.org-th)")).toHaveCount(3);
-  await expect(card(page)).toContainText("asistente2@knet.test");
   await expect(card(page)).toContainText("1–3 de 3");
+  // El correo solo lo ve el admin (responsable de los datos): el organizador no tiene esa columna
+  await expect(card(page).locator(".org-th")).not.toContainText("Correo");
+  await expect(card(page)).not.toContainText("@knet.test");
   const [dl] = await Promise.all([page.waitForEvent("download"), card(page).locator('[data-org="csv"]').click()]);
   expect(dl.suggestedFilename()).toBe(`inscritos-${EV.id}.csv`);
   const csv = await (await dl.createReadStream()).toArray().then((c) => Buffer.concat(c).toString("utf8"));
   expect(csv.charCodeAt(0)).toBe(0xfeff); // BOM para Excel
-  expect(csv).toContain("Asistente 2,asistente2@knet.test,Analista,Acme,tech");
+  expect(csv).toContain("Nombre,Cargo,Empresa,Industria,Inscripción");
+  expect(csv).toContain("Asistente 2,Analista,Acme,tech");
+  expect(csv).not.toContain("@knet.test");
   expect(csv).toContain(`"'=HYPERLINK(""x"")"`); // sin fórmulas inyectadas en la hoja
 
   // Calificaciones
@@ -58,6 +62,20 @@ test("organizador: ve el aforo lleno, la lista de inscritos (con CSV) y las cali
   await expect(card(page).locator(".org-notes")).toContainText("Muy útil");
   await card(page).locator('[data-org="vback"]').click();
   await expect(item).toBeVisible();
+});
+
+test("admin: ve el correo de los inscritos, también en el CSV", async ({ page }) => {
+  const api = await installMockApi(page, { user: { accountRole: "admin" }, adminEvents: [EV] });
+  await seedSession(page);
+  await openCreator(page, api);
+  await card(page).locator('[data-org="scope"][data-v="all"]').click();
+  await card(page).locator(`[data-org-ev="${EV.id}"] [data-org="regs"]`).click();
+  await expect(card(page).locator(".org-th")).toContainText("Correo");
+  await expect(card(page)).toContainText("asistente2@knet.test");
+  const [dl] = await Promise.all([page.waitForEvent("download"), card(page).locator('[data-org="csv"]').click()]);
+  const csv = await (await dl.createReadStream()).toArray().then((c) => Buffer.concat(c).toString("utf8"));
+  expect(csv).toContain("Nombre,Correo,Cargo,Empresa,Industria,Inscripción");
+  expect(csv).toContain("Asistente 2,asistente2@knet.test,Analista,Acme,tech");
 });
 
 test("organizador: el aforo no puede quedar por debajo de los inscritos (error en su sitio sin perder lo escrito)", async ({ page }) => {

@@ -285,11 +285,13 @@ export function createOrganizer(ctx) {
     const d = v.data, e = v.ev;
     if (!d) return `<div class="dempty">${svg("clock")} ${t("org.loading")}</div>`;
     const rows = d.registrations || [], from = d.total ? v.offset + 1 : 0, to = v.offset + rows.length;
+    // El correo solo llega para el admin (responsable del tratamiento de los datos); el organizador no lo ve
+    const mail = rows.some((r) => r.email);
     return `<div class="org-vsum">${capHTML({ ...e, capacity: d.capacity, registrations: d.total })}
         <button type="button" class="btn btn-ghost btn-sm" data-org="csv" ${d.total ? "" : "disabled"} ${busyAttr()}>${svg("file")}${t("org.regs.csv")}</button></div>
-      ${rows.length ? `<div class="org-table" role="table" aria-label="${esc(tf("org.regs.title", e.name))}">
-        <div class="org-tr org-th" role="row"><span role="columnheader">${t("org.regs.name")}</span><span role="columnheader">${t("org.regs.role")}</span><span role="columnheader">${t("org.regs.email")}</span><span role="columnheader">${t("org.regs.date")}</span></div>
-        ${rows.map((r) => `<div class="org-tr" role="row"><span role="cell" class="org-td-n" data-l="${t("org.regs.name")}"><b>${esc(r.name || "—")}</b></span><span role="cell" data-l="${t("org.regs.role")}">${esc([r.role, r.company].filter(Boolean).join(" · ") || "—")}</span><span role="cell" data-l="${t("org.regs.email")}" class="org-td-e">${esc(r.email || "—")}</span><span role="cell" data-l="${t("org.regs.date")}" class="tabular">${esc(fmtDate(r.createdAt))}</span></div>`).join("")}
+      ${rows.length ? `<div class="org-table ${mail ? "" : "no-mail"}" role="table" aria-label="${esc(tf("org.regs.title", e.name))}">
+        <div class="org-tr org-th" role="row"><span role="columnheader">${t("org.regs.name")}</span><span role="columnheader">${t("org.regs.role")}</span>${mail ? `<span role="columnheader">${t("org.regs.email")}</span>` : ""}<span role="columnheader">${t("org.regs.date")}</span></div>
+        ${rows.map((r) => `<div class="org-tr" role="row"><span role="cell" class="org-td-n" data-l="${t("org.regs.name")}"><b>${esc(r.name || "—")}</b></span><span role="cell" data-l="${t("org.regs.role")}">${esc([r.role, r.company].filter(Boolean).join(" · ") || "—")}</span>${mail ? `<span role="cell" data-l="${t("org.regs.email")}" class="org-td-e">${esc(r.email || "—")}</span>` : ""}<span role="cell" data-l="${t("org.regs.date")}" class="tabular">${esc(fmtDate(r.createdAt))}</span></div>`).join("")}
       </div>
       <div class="org-pager"><span class="text-mute text-[13px] tabular">${esc(tf("org.regs.range", from, to, d.total))}</span>
         <span class="flex gap-2"><button type="button" class="btn btn-ghost btn-sm" data-org="page" data-v="-1" ${v.offset > 0 ? "" : "disabled"}>${svg("chevl")}${t("org.prev")}</button><button type="button" class="btn btn-ghost btn-sm" data-org="page" data-v="1" ${to < d.total ? "" : "disabled"}>${t("org.next")}${svg("chev")}</button></span></div>`
@@ -330,8 +332,10 @@ export function createOrganizer(ctx) {
         all.push(...(r.registrations || [])); if (all.length >= r.total || !(r.registrations || []).length) break;
       }
       const cell = (x) => { const s = String(x ?? ""); return /[",\n;]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s; };
-      const head = ["org.regs.name", "org.regs.email", "org.regs.roleOnly", "org.regs.company", "org.regs.industry", "org.regs.date"].map((k) => cell(t(k))).join(",");
-      const body = all.map((r) => [r.name, r.email, r.role, r.company, r.industry, r.createdAt].map(cell).join(",")).join("\r\n");
+      // Columna de correo solo si el servidor lo envió (admin)
+      const mail = all.some((r) => r.email);
+      const head = ["org.regs.name", ...(mail ? ["org.regs.email"] : []), "org.regs.roleOnly", "org.regs.company", "org.regs.industry", "org.regs.date"].map((k) => cell(t(k))).join(",");
+      const body = all.map((r) => [r.name, ...(mail ? [r.email] : []), r.role, r.company, r.industry, r.createdAt].map(cell).join(",")).join("\r\n");
       const url = URL.createObjectURL(new Blob(["\ufeff" + head + "\r\n" + body], { type: "text/csv;charset=utf-8" }));
       const a = document.createElement("a"); a.href = url; a.download = `inscritos-${v.ev.id}.csv`; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
