@@ -852,7 +852,9 @@ export function bootKnetApp() {
     const API_KINDS = ["Keynote", "Panel", "Taller", "Charla", "Networking"];
     return Array.isArray(a) ? a.filter(x => x && typeof x.code === "string" && /^[a-z0-9]{1,24}:\d{1,2}:\d{1,2}$/.test(x.code) && /^\d{2}:\d{2}$/.test(x.time)).slice(0, 200)
       .map(x => ({ code: x.code, day: +x.code.split(":")[1], slot: +x.code.split(":")[2], time: x.time, kind: API_KINDS.includes(x.kind) ? x.kind : "Charla",
-        title: apiTxt(x.title, 160) || "Sesión", room: apiTxt(x.room, 80), speaker: apiTxt(x.speaker, 120), tag: apiTxt(x.tag, 60), why: apiTxt(x.why, 200) })) : [];
+        title: apiTxt(x.title, 160) || "Sesión", room: apiTxt(x.room, 80), speaker: apiTxt(x.speaker, 120), tag: apiTxt(x.tag, 60), why: apiTxt(x.why, 200),
+        // Varios temas por charla (knet-frontend#36); los backends anteriores solo envían `tag`
+        tags: (Array.isArray(x.tags) && x.tags.length ? x.tags : x.tag ? [x.tag] : []).map(y => apiTxt(y, 60)).filter(Boolean).slice(0, 6) })) : [];
   }
   function apiMissions(a) {
     const API_MICONS = ["pin", "handshake", "file", "quiz"];
@@ -894,6 +896,10 @@ export function bootKnetApp() {
       Object.assign(ev, { name: apiTxt(s.name, 120) || ev.name, city: apiTxt(s.city, 60) || ev.city, venue: apiTxt(s.venueName, 160) || ev.venue, date: apiTxt(s.dateLabel, 60) || ev.date,
         lat: Number.isFinite(s.lat) ? s.lat : ev.lat, lon: Number.isFinite(s.lon) ? s.lon : ev.lon, tags: tags.length ? tags : ev.tags, ind: ind.length ? ind : ev.ind, desc: apiTxt(s.description, 600) || ev.desc });
       if (days.length) ev.days = days;
+      // Aforo (knet-frontend#36): full = no admite más inscripciones (el servidor responde 409 event_full)
+      ev.cap = Number.isInteger(s.capacity) && s.capacity > 0 ? s.capacity : null;
+      ev.regs = Number.isInteger(s.registrations) ? s.registrations : null;
+      ev.full = s.full === true;
       delete ev.lvl; // sin restricción por nivel: cualquier asistente puede inscribirse
       if (s.kind === "real") Object.assign(ev, { real: true, org: apiTxt(s.organizer, 120) || ev.org, url: apiUrl(s.sourceUrl) || ev.url });
       if (ev.api) { if (ev.hosted) apiEvDetail.delete(ev.id); loadApiEventDetail(ev.id); } // hosted: su agenda puede cambiar en cada sync
@@ -997,6 +1003,15 @@ export function bootKnetApp() {
     }
     try { await api.register(id); A.regLocal = (A.regLocal || []).filter(x => x !== id); }
     catch (e) {
+      // Aforo completo: se deshace la inscripción optimista (y la operación sale de la cola al volver de aquí)
+      if (e instanceof ApiError && e.status === 409 && e.code === "event_full") {
+        const ev = EVENTS.find(x => x.id === id); if (ev) ev.full = true;
+        A.events = A.events.filter(x => x !== id); A.regLocal = (A.regLocal || []).filter(x => x !== id);
+        A.outbox = outbox().filter(o => !(o.t === "reg" && o.id === id));
+        save(); refresh();
+        toast(`<b>${esc(t("cap.fullToast"))}</b><div class="text-[13px] text-mute">${esc(t("cap.fullSub"))}${ev ? ` · ${esc(ev.name)}` : ""}</div>`, "lock");
+        return "ok";
+      }
       if (!(e instanceof ApiError && (e.status === 403 || e.status === 404))) throw e;
       A.regLocal = uniq((A.regLocal || []).concat(id)); apiLog(`el servidor aún no tiene ${id}; la inscripción queda local`, e);
     }
@@ -1112,7 +1127,15 @@ export function bootKnetApp() {
     coffee: (op) => sendCoffee(op),
     dm: (op) => sendDmOp(op),
     photo: (op) => sendPhoto(op),
+    survey: (op) => sendSurvey(op),
   };
+  /* Encuesta de satisfacción al servidor (knet-frontend#36): la ve el organizador en «Calificaciones».
+     Un evento que el servidor no conoce o en el que no consta la inscripción (403/404) se queda solo en local. */
+  async function sendSurvey(op) {
+    try { await api.sendSurvey(op.ev, op.body); }
+    catch (e) { if (!(e instanceof ApiError && (e.status === 403 || e.status === 404))) throw e; apiLog(`la encuesta de ${op.ev} queda solo en local`, e); }
+    return "ok";
+  }
   const sendOp = (op) => (SEND[op.t] ? SEND[op.t](op) : Promise.resolve("ok"));
   async function flushOutbox() {
     for (const op of outbox().slice()) {
@@ -1221,8 +1244,11 @@ export function bootKnetApp() {
       else apiLog("el servidor rechazó el cambio de perfil", e);
     });
   }
+  /* Evento lleno al que no estoy inscrito: no se puede inscribir (botón «Aforo completo») */
+  function evFull(ev) { return !!(ev && ev.full && !A.events.includes(ev.id)); } // función: los render pueden correr antes de esta línea
   function toggleRegistration(ev) {
     const id = ev.id, on = !A.events.includes(id);
+    if (on && evFull(ev)) { toast(`<b>${esc(t("cap.fullToast"))}</b><div class="text-[13px] text-mute">${esc(t("cap.fullSub"))}</div>`, "lock"); return; }
     if (on) { A.events.push(id); notify("event", `Te inscribiste en ${ev.name}`, `${ev.city} · ${ev.when}`); toast(`<b>Te inscribiste en ${ev.name}</b><div class="text-[13px] text-mute">Lo encuentras en Mis eventos.</div>`, "calendar"); }
     else { A.events = A.events.filter(x => x !== id); toast(`<b>Cancelaste tu inscripción</b> · ${ev.name}`, "calendar"); }
     save(); apiRun({ t: "reg", id, on });
@@ -2559,7 +2585,7 @@ export function bootKnetApp() {
             <p class="text-[13.5px] text-mute">${ev.desc}</p>
             ${ev.real ? `<div class="ev-real"><span class="chip chip-emerald">${svg("check")}${ev.hosted ? t("org.hostedChip") : "Evento real"} · ${ev.org}</span>${ev.url ? `<a href="${ev.url}" target="_blank" rel="noopener" class="ev-src">${svg("link")}Ver fuente</a>` : ""}</div>` : ""}
             <div class="flex flex-wrap gap-2">${a.overlap.map(x => `<span class="chip chip-accent">${svg("check")}${x}</span>`).join("")}${a.ind ? `<span class="chip">${svg("target")}Relevante para ${d.label}</span>` : ""}${!a.overlap.length && !a.ind ? `<span class="chip">Afinidad base por temática general</span>` : ""}</div>
-            <div class="ev-actions">${act("evsave", ev.id, saved ? `${svg("check")}Inscrito` : `${svg("calendar")}Inscribirse`, saved ? "btn btn-ghost btn-sm is-saved" : "btn btn-primary btn-sm")}${act("evinfo", ev.id, `${svg("spark")}Ver resumen`, "btn btn-ghost btn-sm")}${act("evselect", ev.id, `Ver en el mapa ${svg("arrow")}`, "pill-btn")}</div>
+            <div class="ev-actions">${evFull(ev) ? `<button type="button" class="btn btn-ghost btn-sm is-full" disabled>${svg("lock")}${esc(t("cap.full"))}</button>` : act("evsave", ev.id, saved ? `${svg("check")}Inscrito` : `${svg("calendar")}Inscribirse`, saved ? "btn btn-ghost btn-sm is-saved" : "btn btn-primary btn-sm")}${act("evinfo", ev.id, `${svg("spark")}Ver resumen`, "btn btn-ghost btn-sm")}${act("evselect", ev.id, `Ver en el mapa ${svg("arrow")}`, "pill-btn")}</div>
           </article>`; }).join("")}</div>
       </div>
       ${exclusiveHTML()}
@@ -2638,7 +2664,7 @@ export function bootKnetApp() {
             <div class="me-meta"><span>${svg("pin")}${ev.city}</span><span>${svg("calendar")}${ev.date}</span></div>
             <ul class="xev-perks">${I.llevas.slice(0, 2).map(x => `<li>${svg("star")}${x}</li>`).join("")}</ul>
             ${lock ? `<div class="xev-need"><div class="flex justify-between text-[12px]"><span>Te faltan <b>${fmt(need)} XP</b></span><span class="text-mute tabular">${fmt(A.xp)}/${fmt((ev.lvl - 1) * 500)}</span></div><div class="xpbar" style="height:6px"><span style="width:${Math.min(100, Math.round(A.xp / ((ev.lvl - 1) * 500) * 100))}%"></span></div></div>` : ""}
-            <div class="me-actions">${lock ? `<button type="button" class="btn btn-ghost btn-sm" disabled>${svg("lock")}Se desbloquea en nivel ${ev.lvl}</button>` : act("evsave", ev.id, saved ? `${svg("check")}Inscrito` : `${svg("calendar")}Inscribirse`, saved ? "btn btn-ghost btn-sm is-saved" : "btn btn-primary btn-sm")}${act("evinfo", ev.id, lock ? "Ver detalles" : `${svg("spark")}Ver resumen`, "btn btn-ghost btn-sm")}</div>
+            <div class="me-actions">${lock ? `<button type="button" class="btn btn-ghost btn-sm" disabled>${svg("lock")}Se desbloquea en nivel ${ev.lvl}</button>` : evFull(ev) ? `<button type="button" class="btn btn-ghost btn-sm is-full" disabled>${svg("lock")}${esc(t("cap.full"))}</button>` : act("evsave", ev.id, saved ? `${svg("check")}Inscrito` : `${svg("calendar")}Inscribirse`, saved ? "btn btn-ghost btn-sm is-saved" : "btn btn-primary btn-sm")}${act("evinfo", ev.id, lock ? "Ver detalles" : `${svg("spark")}Ver resumen`, "btn btn-ghost btn-sm")}</div>
           </div>
         </article>`; }).join("")}</div>
     </article>`;
@@ -2668,7 +2694,7 @@ export function bootKnetApp() {
         ${speakersHTML(id)}
         <section><h4>${svg("clock")}Así es el evento</h4><ol class="evm-tl">${I.agenda.map(([t, k, x]) => `<li><span class="evm-t mono">${t}</span><b>${k}</b><span class="text-mute">${x}</span></li>`).join("")}</ol></section>
         <section><h4>${svg("bolt")}Te llevas</h4><ul class="evm-take">${I.llevas.map(x => `<li>${svg("star")}<span>${x}</span></li>`).join("")}</ul></section>
-        <div class="av-foot">${ev.lvl ? `<span class="xev-lvl">${lvlBadge(ev.lvl, 24, isLockedEv(ev))}<span>Exclusivo nivel ${ev.lvl} · ${LEVELS[ev.lvl - 1]}</span></span>` : `<button type="button" class="btn btn-ghost btn-sm" data-eact="map" data-v="${id}">${svg("map")}Ver en el mapa</button>`}${isAdminMode() ? "" : isLockedEv(ev) ? `<button type="button" class="btn btn-ghost" disabled>${svg("lock")}Se desbloquea en nivel ${ev.lvl} · ${LEVELS[ev.lvl - 1]}</button>` : `${saved && getSel("main").ev !== id ? `<button type="button" class="btn btn-ghost btn-sm" data-eact="active" data-v="${id}">${svg("calendar")}Usar como evento activo</button>` : ""}<button type="button" class="btn ${saved ? "btn-ghost is-saved" : "btn-primary"}" data-eact="save" data-v="${id}">${saved ? `${svg("check")}Inscrito` : `${svg("calendar")}Inscribirse`}</button>`}</div>
+        <div class="av-foot">${ev.lvl ? `<span class="xev-lvl">${lvlBadge(ev.lvl, 24, isLockedEv(ev))}<span>Exclusivo nivel ${ev.lvl} · ${LEVELS[ev.lvl - 1]}</span></span>` : `<button type="button" class="btn btn-ghost btn-sm" data-eact="map" data-v="${id}">${svg("map")}Ver en el mapa</button>`}${isAdminMode() ? "" : isLockedEv(ev) ? `<button type="button" class="btn btn-ghost" disabled>${svg("lock")}Se desbloquea en nivel ${ev.lvl} · ${LEVELS[ev.lvl - 1]}</button>` : `${saved && getSel("main").ev !== id ? `<button type="button" class="btn btn-ghost btn-sm" data-eact="active" data-v="${id}">${svg("calendar")}Usar como evento activo</button>` : ""}${evFull(ev) ? `<button type="button" class="btn btn-ghost is-full" disabled>${svg("lock")}${esc(t("cap.full"))}</button>` : `<button type="button" class="btn ${saved ? "btn-ghost is-saved" : "btn-primary"}" data-eact="save" data-v="${id}">${saved ? `${svg("check")}Inscrito` : `${svg("calendar")}Inscribirse`}</button>`}`}</div>
       </div>`;
     if ($("#m-event").hidden) openModal("event");
   }
@@ -3073,6 +3099,16 @@ export function bootKnetApp() {
     if ((A.surveys || {})[hid]) svCur = null;
     if ($("#m-survey").hidden) openModal("survey");
   }
+  /* La encuesta va al servidor (cola offline) con el evento y, si es de una charla, su código */
+  function queueSurvey(hid, d) {
+    const h = (A.history || []).find(x => x.id === hid); if (!h) return;
+    const ev = histEv(h); if (!ev) return;
+    const ses = h.key.startsWith("ses:") ? h.key.slice(4) : null;
+    const aspects = Object.fromEntries(SV_ASPECTS.map(([k]) => [k, d[k]]).filter(([, v]) => Number.isInteger(v) && v >= 1 && v <= 5));
+    const body = { rating: d.rating, aspects, nps: Number.isInteger(d.nps) ? d.nps : null, best: (d.best || []).slice(0, 10), comment: String(d.comment || "").trim().slice(0, 400),
+      ...(ses && /^[a-z0-9]{1,24}:\d{1,2}:\d{1,2}$/.test(ses) ? { sessionCode: ses } : {}) };
+    apiRun({ t: "survey", id: hid, ev, body });
+  }
   /* Encuesta enviada: su notificación queda resuelta */
   function resolveSurveyNotif(hid) {
     (A.notifs || []).filter(x => x.type === "survey" && x.hid === hid).forEach(x => { x.done = true; x.read = true; });
@@ -3088,6 +3124,7 @@ export function bootKnetApp() {
       if (!svCur.rating) { const er = $("#svErr"); er.hidden = false; er.textContent = "Elige una calificación general de 1 a 5 estrellas."; return; }
       const hid = svCur.hid, data = { ...svCur, at: Date.now() }; delete data.hid;
       award(() => { (A.surveys ||= {})[hid] = data; }, SV_XP, "Encuesta de satisfacción enviada", "star");
+      queueSurvey(hid, data);
       renderSurvey(hid, true); svCur = null; resolveSurveyNotif(hid);
     }
   });
@@ -3467,7 +3504,7 @@ export function bootKnetApp() {
     const ev = evById(evId), d = IND[A.ind], p = PERSONAS[A.ind]; if (!ev || di < 0 || di >= ev.days.length) return [];
     // Evento creado en KNET: la agenda oficial que publicó su organizador, en orden de hora
     if (ev.hosted) return (ev.sessions || []).filter(x => x.day === di).sort((a, b) => a.time.localeCompare(b.time) || a.slot - b.slot)
-      .map(x => ({ id: x.code, ev: evId, day: di, i: x.slot, tm: x.time, kind: x.kind, ttl: x.title, room: x.room || t("org.roomTbc"), tag: x.tag || ev.tags[0],
+      .map(x => ({ id: x.code, ev: evId, day: di, i: x.slot, tm: x.time, kind: x.kind, ttl: x.title, room: x.room || t("org.roomTbc"), tag: x.tag || ev.tags[0], tags: x.tags || [],
         why: x.why || (x.speaker ? t("org.with").replace("{0}", x.speaker) : x.tag ? t("org.topic").replace("{0}", x.tag) : t("org.official")), speaker: x.speaker,
         // sin tf()/ideaOf(): sessionsFor también se llama al arrancar, antes de que existan esas constantes
         insight: TAG_IDEA[x.tag || ev.tags[0]] || `Aplicar ${String(x.tag || ev.tags[0]).toLowerCase()} empieza con un caso pequeño y una métrica clara.` }));
@@ -3542,6 +3579,7 @@ export function bootKnetApp() {
           return `<div class="agenda-item ${ok ? "is-done" : ""}" data-ses="${esc(x.id)}" tabindex="-1"><div class="time tabular">${x.tm}</div><div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2"><span class="chip">${x.kind}</span><span class="text-[12px] text-mute flex items-center gap-1"><span class="ico" style="width:12px;height:12px">${svg("pin")}</span>${esc(x.room)}</span></div>
             <div class="font-semibold mt-1.5 leading-snug">${esc(x.ttl)}</div>
+            ${x.tags && x.tags.length ? `<div class="ses-tags" aria-label="${esc(t("cap.topics"))}">${x.tags.map(y => `<span class="chip">${esc(y)}</span>`).join("")}</div>` : ""}
             <div class="text-[13px] text-accentsoft mt-1 flex gap-1.5 items-start"><span class="ico flex-none" style="width:14px;height:14px;margin-top:3px">${svg("spark")}</span><span>${esc(x.why)}</span></div>
             <div class="me-actions" style="margin-top:10px">${ok ? `<span class="chip chip-emerald">${svg("check")}Asististe · +40 XP</span>${sumCtl("ses:" + x.id)}` : ended ? `<span class="chip">${svg("lock")}No hiciste check-in</span>` : act("attend", x.id, `${svg("qr")}Check-in QR · +40 XP`, "btn btn-emerald btn-sm") + (nfcOk() ? act("nfcattend", x.id, `${svg("nfc")}Check-in NFC`, "btn btn-ghost btn-sm") : "")}</div>
           </div></div>`; }).join("")}</div>
@@ -4481,6 +4519,7 @@ export function bootKnetApp() {
     api, ApiError, isOffline, t, tf, esc, svg, toast, avatarSVG, initialsOf, dayTxt,
     isAdmin: () => A.accountRole === "admin",
     myId: () => sessionUserId() || getUserId(),
+    locale: () => (LANG === "en" ? "en-US" : "es-CO"),
     industries: () => IND,
     cities: () => CO_CITIES.map(c => c[0]),
     cityPos: (n) => { const c = CO_CITIES.find(x => x[0] === n); return c ? [c[1], c[2]] : null; },

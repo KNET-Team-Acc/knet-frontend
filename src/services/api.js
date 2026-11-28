@@ -207,6 +207,10 @@ export const api = {
   getEvent: (id) => request("GET", `/api/events/${enc(id)}`),
   register: (eventId) => request("POST", `/api/me/registrations/${enc(eventId)}`),
   unregister: (eventId) => request("DELETE", `/api/me/registrations/${enc(eventId)}`),
+  // Encuesta de satisfacción (knet-backend#27): { rating, aspects?, nps?, best?, comment?, sessionCode? }; repetirla la reemplaza
+  sendSurvey: (eventId, body) => request("POST", `/api/me/surveys/${enc(eventId)}`, body),
+  // Temas sugeridos para las charlas (público)
+  topics: (q = "") => request("GET", `/api/topics${q ? `?q=${enc(q)}` : ""}`, undefined, { auth: false }),
 
   // Misiones y XP
   listMissions: () => request("GET", "/api/me/missions"),
@@ -280,6 +284,9 @@ export const api = {
     addMission: (id, body) => request("POST", `/api/admin/events/${enc(id)}/missions`, body),
     updateMission: (id, code, patch) => request("PATCH", `/api/admin/events/${enc(id)}/missions/${enc(code)}`, patch),
     deleteMission: (id, code) => request("DELETE", `/api/admin/events/${enc(id)}/missions/${enc(code)}`),
+    // Inscritos (paginados) y calificaciones de un evento (knet-backend#27)
+    listRegistrations: (id, { limit = 50, offset = 0 } = {}) => request("GET", `/api/admin/events/${enc(id)}/registrations?limit=${limit}&offset=${offset}`),
+    surveys: (id, { limit = 100, offset = 0 } = {}) => request("GET", `/api/admin/events/${enc(id)}/surveys?limit=${limit}&offset=${offset}`),
   },
 };
 
