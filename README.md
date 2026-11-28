@@ -410,9 +410,12 @@ Más detalle técnico en [`CLAUDE.md`](CLAUDE.md).
 
 ## Pruebas
 
+- **Unitarias con Vitest** (`npm run test`, `src/**/*.test.js`; `npm run test:watch` mientras desarrollas): sin navegador ni backend, en milisegundos.
+  - `src/services/api.test.js`: el cliente de la API. Sin red, con `503` o tras 4 s sin respuesta → `ApiOffline`; error HTTP → `ApiError` con `status`, `code` y `body`; `409 legal_outdated` avisa al motor; Bearer o, en desarrollo, `X-User-Id`; **un solo refresh** aunque fallen varias peticiones a la vez (y sin bucles); si el refresh falla se borra la sesión y se emite `session-expired`; la foto viaja en binario.
+  - `src/lib/engine/sync-core.test.js`: la lógica que el motor sacó a `sync-core.js`. **Cola offline** `A.outbox` (orden, la última operación repetida gana, se detiene sin red, descarta lo que el servidor rechaza), **XP híbrida** (`A.xpSynced`: la XP de una acción pasa de local al servidor una sola vez) y la **cadena de consentimientos** (`sha256` y `verifyChain()`: detecta registros alterados, eslabones rotos y registros quitados).
 - **E2E con API simulada** (`npm run e2e`, `e2e/*.spec.js`): la API se simula con `page.route` (`e2e/support/mock-api.js`) para probar sin backend los casos delicados: creación y edición del perfil, sesión y refresh del token, re-aceptación legal, **XP híbrida** (una misión hecha offline y confirmada online no suma dos veces), **cola offline** (`A.outbox` se reenvía en orden), **consentimientos** (`verifyChain()` válido y `rec.api` de pendiente a guardado), **«Revocar y borrar mis datos»** (online, offline con reintento y `403 demo_account`), **cafés y DMs** con usuarios reales y del catálogo (cola `coffee`/`dm`, XP del café sin duplicar), **QR dinámico y escáner** (cámara y `BarcodeDetector` simulados), **check-in NFC** (Web NFC simulado), **panel de creador de eventos** (borrador → publicado, validaciones, 403 sin rol y su agenda, misiones y recinto para los asistentes), cambio de idioma y cabeceras de seguridad.
 - **E2E contra el backend real** (`npm run e2e:real`, `e2e/real/`): cuenta, perfil, misión, cadena de consentimientos del servidor y supresión de la cuenta; catálogo real; y un evento creado y publicado por un organizador (le da el rol con `npm run user:role` de `knet-backend`, en `KNET_BACKEND_DIR`, `./backend` o `../knet-backend`).
-- **CI** (`.github/workflows/ci.yml`, en cada PR y en `main`): `npm run lint`, `npm run build` y `npm run e2e`. La suite contra el backend real corre si el repositorio tiene el secreto `BACKEND_REPO_TOKEN` (lectura de `knet-backend`, que es privado); si no, se omite.
+- **CI** (`.github/workflows/ci.yml`, en cada PR y en `main`): `npm run lint`, `npm run test`, `npm run build` y `npm run e2e`. La suite contra el backend real corre si el repositorio tiene el secreto `BACKEND_REPO_TOKEN` (lectura de `knet-backend`, que es privado); si no, se omite.
 
 ## Despliegue
 
@@ -442,7 +445,7 @@ El build es estático (`dist/`). Para producción:
 - [x] Consumir el tiempo real (SSE de `/api/me/stream`) en el panel.
 - [x] Panel de creador de eventos para organizadores (multievento).
 - [x] Pruebas end-to-end (Playwright), CI y despliegue continuo en Vercel.
-- [ ] Pruebas unitarias (Vitest).
+- [x] Pruebas unitarias (Vitest) del cliente de la API, la cola offline, la XP híbrida y la cadena de consentimientos, en el CI.
 - [ ] Guardar en el servidor el chat del Concierge, las notificaciones y las recompensas del avatar.
 
 ---

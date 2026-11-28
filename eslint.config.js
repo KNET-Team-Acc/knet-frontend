@@ -19,8 +19,8 @@ export default [
     },
   },
   {
-    // Configuración, despliegue y pruebas E2E corren en Node (Playwright / Vite)
-    files: ["*.config.js", "e2e/**/*.js", "deploy/**/*.js"],
+    // Configuración, despliegue, pruebas E2E y unitarias corren en Node (Playwright / Vite / Vitest)
+    files: ["*.config.js", "e2e/**/*.js", "deploy/**/*.js", "src/**/*.test.js"],
     languageOptions: { globals: { ...globals.node } },
   },
 ];

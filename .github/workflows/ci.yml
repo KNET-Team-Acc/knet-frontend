@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   quality:
-    name: Lint + build
+    name: Lint + pruebas unitarias + build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +21,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run test
       - run: npm run build
 
   e2e:

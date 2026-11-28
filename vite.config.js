@@ -22,6 +22,14 @@ export default defineConfig(({ mode }) => {
     preview: {
       headers: securityHeaders({ apiOrigin: apiOrigin(env.VITE_API_URL), production: false }),
     },
+    // Pruebas unitarias (Vitest, `npm run test`): solo src/**/*.test.js; las E2E de Playwright (e2e/*.spec.js) van aparte
+    test: {
+      environment: "node",
+      include: ["src/**/*.test.js"],
+      env: { VITE_API_URL: "http://api.knet.test" },
+      restoreMocks: true,
+      unstubGlobals: true,
+    },
     build: {
       // El motor de KNET y el diccionario son grandes: se separan en chunks propios.
       chunkSizeWarningLimit: 900,

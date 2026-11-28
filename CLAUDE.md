@@ -3,8 +3,9 @@
 Vite + React 19 + Tailwind. React monta el layout (`src/components/`); casi toda la lógica vive en el motor vanilla `src/lib/engine/knetApp.js` (`bootKnetApp()`). Landing 3D: `src/lib/cinematic/universe.js`. Datos estáticos: `src/data/` (`config.js` tiene `LEGAL`, `KEY`, `CONSENT_KEY`, `PREF_KEY`). Backend: `../knet-backend` (ver su `CLAUDE.md`).
 
 ## Comandos
-- `npm run dev` (:5173) · `npm run build` (verificación mínima tras editar) · `npm run lint` (`knetApp.js` está ignorado por eslint)
-- `npm run e2e` (Playwright + API simulada en `e2e/support/mock-api.js`; build en `dist-e2e`, preview :4173) · `npm run e2e:real` (contra knet-backend; `E2E_API_URL`, preview :4174). El CI corre lint, build y e2e: mantenlos verdes.
+- `npm run dev` (:5173) · `npm run build` (verificación mínima tras editar) · `npm run lint` (`knetApp.js` está ignorado por eslint) · `npm run test` (Vitest: `src/**/*.test.js`, sin navegador; config en `vite.config.js` › `test`)
+- Lógica pura del sync en `src/lib/engine/sync-core.js` (`queueOp`/`flushQueue` de `A.outbox`, `moveXp`/`adoptServerAction` de la XP híbrida, `sha256`/`verifyChain` de los consentimientos): el motor la envuelve con `A`. Si la cambias, actualiza `sync-core.test.js`.
+- `npm run e2e` (Playwright + API simulada en `e2e/support/mock-api.js`; build en `dist-e2e`, preview :4173) · `npm run e2e:real` (contra knet-backend; `E2E_API_URL`, preview :4174). El CI corre lint, test, build y e2e: mantenlos verdes.
 - Despliegue: `vercel.json` / `public/_headers` / `public/_redirects`. Cabeceras: fuente única `deploy/security-headers.js` (la usa `vite preview`); si cambian, actualiza las copias estáticas. La CSP prohíbe scripts inline y `eval`.
 
 ## i18n
