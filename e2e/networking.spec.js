@@ -322,7 +322,13 @@ test("chat: el nombre del encabezado abre el perfil con clic y con Enter", async
   await page.goto("/#red");
   await waitSync(api);
 
-  const openChat = async () => { await page.locator(`#connsCard [data-cmsg="${MK}"]`).click(); await expect(page.locator("#m-dm")).toBeVisible(); };
+  // openModal() lleva el foco al botón de cerrar 30 ms después de abrir: se espera a que lo haga para que
+  // el foco puesto a mano en el nombre no se lo quite (el Enter caía en «cerrar» y el test fallaba a veces)
+  const openChat = async () => {
+    await page.locator(`#connsCard [data-cmsg="${MK}"]`).click();
+    await expect(page.locator("#m-dm")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.activeElement && !!document.activeElement.closest("#m-dm"))).toBe(true);
+  };
   await openChat();
   const who = page.locator("#m-dm .dm-who");
   await expect(who).toHaveText(MATCH);
