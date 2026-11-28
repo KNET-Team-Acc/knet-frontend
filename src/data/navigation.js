@@ -410,3 +410,46 @@ const PH_EN = {
 };
 Object.assign(I18N.es, PH_ES);
 Object.assign(I18N.en, PH_EN);
+
+/* Aforo, inscritos, calificaciones y varios temas por charla (knet-frontend#36): panel de creador (org.*) y
+   asistente (cap.*: botón «Aforo completo», aviso cuando el servidor responde 409 event_full, temas en la agenda) */
+const CAP_ES = {
+  "org.f.capacity": "Aforo", "org.f.capacityPh": "Sin límite", "org.f.capacityHint": "Déjalo vacío si no hay límite de cupos.",
+  "org.f.capacityNow": "Inscritos ahora: {0}. El aforo no puede ser menor.", "org.v.capacity": "El aforo debe ser un número entero entre 1 y 100 000.",
+  "org.err.capBelow": "Ya hay {0} inscritos: el aforo no puede ser menor.",
+  "org.cap.of": "{0}/{1} inscritos", "org.cap.aria": "{0} inscritos de un aforo de {1}", "org.cap.full": "Completo",
+  "org.regs": "Inscritos", "org.rates": "Calificaciones", "org.regs.title": "Inscritos de {0}", "org.regs.empty": "Aún no hay inscritos en este evento.",
+  "org.regs.name": "Nombre", "org.regs.role": "Cargo y empresa", "org.regs.roleOnly": "Cargo", "org.regs.company": "Empresa", "org.regs.industry": "Industria",
+  "org.regs.email": "Correo", "org.regs.date": "Inscripción", "org.regs.range": "{0}–{1} de {2}",
+  "org.regs.csv": "Exportar CSV", "org.regs.csvOk": "Descargamos el CSV con todos los inscritos.",
+  "org.rates.empty": "Aún no hay calificaciones: aparecen cuando los asistentes responden la encuesta de satisfacción.",
+  "org.rates.count": "{0} respuestas", "org.rates.count.one": "{0} respuesta", "org.rates.nps": "NPS medio {0}/10", "org.rates.avgAria": "Calificación media {0} de 5",
+  "org.rates.dist": "Distribución de calificaciones", "org.rates.comments": "Comentarios", "org.rates.noComments": "Nadie dejó comentarios todavía.",
+  "org.rates.session": "Charla: {0}", "org.rates.event": "Evento completo",
+  "org.f.topics": "Temas", "org.f.topicsHint": "hasta {0}: elige o escribe los tuyos", "org.topic.ph": "Busca o escribe un tema",
+  "org.topic.add": "+ Agregar «{0}»", "org.topic.del": "Quitar {0}", "org.topic.max": "Máximo {0} temas por charla.", "org.topic.none": "Sin temas todavía.",
+  "org.topic.noMatch": "No hay temas sugeridos con «{0}».",
+  "cap.full": "Aforo completo", "cap.fullToast": "Este evento completó su aforo", "cap.fullSub": "No quedan cupos: no pudimos completar tu inscripción.",
+  "cap.topics": "Temas de la charla",
+};
+const CAP_EN = {
+  "org.f.capacity": "Capacity", "org.f.capacityPh": "No limit", "org.f.capacityHint": "Leave it empty if there’s no seat limit.",
+  "org.f.capacityNow": "Registered now: {0}. Capacity can’t be lower.", "org.v.capacity": "Capacity must be a whole number between 1 and 100,000.",
+  "org.err.capBelow": "There are already {0} registrations: capacity can’t be lower.",
+  "org.cap.of": "{0}/{1} registered", "org.cap.aria": "{0} registered out of a capacity of {1}", "org.cap.full": "Full",
+  "org.regs": "Registrations", "org.rates": "Ratings", "org.regs.title": "Registrations for {0}", "org.regs.empty": "No one has registered for this event yet.",
+  "org.regs.name": "Name", "org.regs.role": "Role and company", "org.regs.roleOnly": "Role", "org.regs.company": "Company", "org.regs.industry": "Industry",
+  "org.regs.email": "Email", "org.regs.date": "Registered", "org.regs.range": "{0}–{1} of {2}",
+  "org.regs.csv": "Export CSV", "org.regs.csvOk": "We downloaded the CSV with every registration.",
+  "org.rates.empty": "No ratings yet: they show up when attendees answer the satisfaction survey.",
+  "org.rates.count": "{0} responses", "org.rates.count.one": "{0} response", "org.rates.nps": "Average NPS {0}/10", "org.rates.avgAria": "Average rating {0} out of 5",
+  "org.rates.dist": "Rating distribution", "org.rates.comments": "Comments", "org.rates.noComments": "No one has left comments yet.",
+  "org.rates.session": "Talk: {0}", "org.rates.event": "Whole event",
+  "org.f.topics": "Topics", "org.f.topicsHint": "up to {0}: pick or type your own", "org.topic.ph": "Search or type a topic",
+  "org.topic.add": "+ Add “{0}”", "org.topic.del": "Remove {0}", "org.topic.max": "Up to {0} topics per talk.", "org.topic.none": "No topics yet.",
+  "org.topic.noMatch": "No suggested topics match “{0}”.",
+  "cap.full": "Event full", "cap.fullToast": "This event is full", "cap.fullSub": "There are no seats left: we couldn’t complete your registration.",
+  "cap.topics": "Talk topics",
+};
+Object.assign(I18N.es, CAP_ES);
+Object.assign(I18N.en, CAP_EN);

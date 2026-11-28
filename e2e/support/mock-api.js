@@ -4,6 +4,8 @@
  * - state.log: [{ method, path, auth }] en el orden en que llegaron (para comprobar la cola outbox).
  * - state.deleteMode: "ok" | "demo" (403 demo_account) para «Revocar y borrar mis datos».
  * - state.photos: [{ type, size }] de cada PUT /api/me/photo (la foto vigente queda en state.photo).
+ * - Aforo (knet-frontend#36): opts.full = ids de eventos llenos (POST /api/me/registrations → 409 event_full);
+ *   los eventos del panel admiten capacity, regs (inscritos) y surveys (respuestas). state.surveysSent = cuerpos de POST /api/me/surveys.
  * El build de las pruebas apunta VITE_API_URL a MOCK_API (ver playwright.config.js).
  */
 export const MOCK_API = "http://api.knet.test";
@@ -22,8 +24,10 @@ export function seedUser(over = {}) {
 
 /** Evento del panel de creador tal como lo publica GET /api/events (hosted: creado en KNET) */
 function publicEvent(e) {
+  const regs = (e.regs || []).length, capacity = e.capacity ?? null;
   return { id: e.id, name: e.name, kind: "real", city: e.city, venueName: e.venueName, dateLabel: e.dateLabel, days: e.days, lat: e.lat, lon: e.lon, tags: e.tags,
-    industries: e.industries, minLevel: 1, organizer: e.organizer, sourceUrl: e.sourceUrl, description: e.description, hosted: true };
+    industries: e.industries, minLevel: 1, organizer: e.organizer, sourceUrl: e.sourceUrl, description: e.description, hosted: true,
+    capacity, registrations: regs, full: capacity != null && regs >= capacity };
 }
 
 export async function installMockApi(page, opts = {}) {
@@ -45,6 +49,8 @@ export async function installMockApi(page, opts = {}) {
     peerRequests: [],        // cuerpos de POST /api/me/connections con peerUserId
     connSeq: 0,
     profilePatches: [],      // cuerpos de PATCH /api/me
+    full: new Set(opts.full || []), // eventos con el aforo completo
+    surveysSent: [],         // { eventId, body } de POST /api/me/surveys/:id
     photos: [],              // { type, size } de cada PUT /api/me/photo
     photo: null,             // { type, bytes, v } foto vigente (GET /api/users/:id/photo)
     coffees: [],
@@ -58,14 +64,14 @@ export async function installMockApi(page, opts = {}) {
     tokens: 0,
     // eventos del panel de creador: id → evento con info, venue, speakers, sessions, missions (owner: otro organizador; si no, el usuario)
     admin: new Map((opts.adminEvents || []).map((e) => [e.id, { venueName: "", dateLabel: "", lat: null, lon: null, tags: [], industries: [], description: "", sourceUrl: null,
-      organizer: "", status: "draft", info: null, venue: null, days: [], speakers: [], sessions: [], missions: [], ...e }])),
+      organizer: "", status: "draft", info: null, venue: null, days: [], speakers: [], sessions: [], missions: [], capacity: null, regs: [], surveys: [], ...e }])),
     adminSeq: 0,
   };
 
   /* ---- /api/admin/* (forma de knet-backend/src/routes/admin/events.js) ---- */
   const ownerOf = (e) => e.owner || { id: USER_ID, name: state.user.name, email: state.user.email };
   const adminView = (e) => ({ ...publicEvent(e), status: e.status, ownerId: ownerOf(e).id, owner: ownerOf(e), catalog: false, info: e.info, venue: e.venue, speakers: e.speakers, sessions: e.sessions, missions: e.missions,
-    counts: { sessions: e.sessions.length, speakers: e.speakers.length, missions: e.missions.length, registrations: 0 } });
+    counts: { sessions: e.sessions.length, speakers: e.speakers.length, missions: e.missions.length, registrations: (e.regs || []).length } });
   const invalid = (path, message) => [400, { error: "validation_error", message: "Datos inválidos", issues: [{ path, message }] }];
   // Un evento del catálogo sembrado tal como lo lista GET /api/admin/events?all=1 (solo lectura)
   const CATALOG = { id: "and", name: "Andina Link Smart Cities Expo 2027", kind: "real", city: "Cartagena", days: [], tags: ["Datos"], industries: ["tech"], status: "published",
@@ -81,7 +87,8 @@ export async function installMockApi(page, opts = {}) {
       if (!b.name || b.name.trim().length < 3) return invalid("name", "El nombre debe tener al menos 3 caracteres");
       const id = `o${String(++state.adminSeq).padStart(9, "0")}`;
       state.admin.set(id, { id, name: b.name, city: b.city, venueName: b.venueName || "", dateLabel: "", lat: b.lat ?? null, lon: b.lon ?? null, tags: b.tags || [], industries: b.industries || [],
-        description: b.description || "", sourceUrl: b.sourceUrl || null, organizer: "Acme", status: "draft", info: null, venue: null, days: [], speakers: [], sessions: [], missions: [] });
+        description: b.description || "", sourceUrl: b.sourceUrl || null, organizer: "Acme", status: "draft", info: null, venue: null, days: [], speakers: [], sessions: [], missions: [],
+        capacity: b.capacity ?? null, regs: [], surveys: [] });
       return [201, { event: adminView(state.admin.get(id)) }];
     }
     const m = /^\/api\/admin\/events\/([a-z0-9]+)(?:\/([a-z]+))?(?:\/([a-z0-9-]+))?$/.exec(path);
@@ -91,7 +98,10 @@ export async function installMockApi(page, opts = {}) {
     const [, , sub, child] = m;
     if (!sub) {
       if (method === "GET") return [200, { event: adminView(e) }];
-      if (method === "PATCH") { Object.assign(e, b); return [200, { event: adminView(e) }]; }
+      if (method === "PATCH") {
+        if (b.capacity != null && b.capacity < e.regs.length) return [409, { error: "capacity_below_registrations", message: `Ya hay ${e.regs.length} inscritos`, registrations: e.regs.length }];
+        Object.assign(e, b); return [200, { event: adminView(e) }];
+      }
       if (method === "DELETE") { state.admin.delete(e.id); return [204]; }
     }
     if (sub === "days") { e.days = b.days; e.sessions = e.sessions.filter((s) => s.day < b.days.length); return [200, { event: adminView(e) }]; }
@@ -103,11 +113,22 @@ export async function installMockApi(page, opts = {}) {
       e.status = "published"; return [200, { event: adminView(e) }];
     }
     if (sub === "unpublish") { e.status = "draft"; return [200, { event: adminView(e) }]; }
+    if (sub === "registrations" && method === "GET") {
+      const limit = Number(query.get("limit") || 50), offset = Number(query.get("offset") || 0), total = e.regs.length;
+      return [200, { eventId: e.id, total, capacity: e.capacity ?? null, full: e.capacity != null && total >= e.capacity, limit, offset, registrations: e.regs.slice(offset, offset + limit) }];
+    }
+    if (sub === "surveys" && method === "GET") {
+      const sv = e.surveys, dist = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }; sv.forEach((r) => { dist[r.rating]++; });
+      const nps = sv.filter((r) => Number.isInteger(r.answers && r.answers.nps));
+      return [200, { eventId: e.id, count: sv.length, avgRating: sv.length ? Math.round((sv.reduce((n, r) => n + r.rating, 0) / sv.length) * 100) / 100 : null,
+        avgNps: nps.length ? Math.round((nps.reduce((n, r) => n + r.answers.nps, 0) / nps.length) * 10) / 10 : null, distribution: dist, responses: sv }];
+    }
     if (sub === "speakers" && method === "POST") { e.speakers.push({ id: ++state.adminSeq, tags: [], session: "", ...b }); return [201, { speaker: e.speakers.at(-1) }]; }
     if (sub === "sessions" && method === "POST") {
       if (b.day >= e.days.length) return [400, { error: "bad_request", message: `El evento no tiene el día ${b.day + 1}` }];
       const slot = e.sessions.filter((s) => s.day === b.day).reduce((n, s) => Math.max(n, s.slot + 1), 0);
-      const s = { id: ++state.adminSeq, code: `${e.id}:${b.day}:${slot}`, eventId: e.id, slot, why: null, industry: null, ...b };
+      if (Array.isArray(b.tags) && b.tags.length > 6) return [400, { error: "validation_error", message: "Datos inválidos", issues: [{ path: "tags", message: "Hasta 6 temas por charla" }] }];
+      const s = { id: ++state.adminSeq, code: `${e.id}:${b.day}:${slot}`, eventId: e.id, slot, why: null, industry: null, ...b, tags: b.tags || (b.tag ? [b.tag] : []) };
       e.sessions.push(s); return [201, { session: s }];
     }
     if (sub === "missions" && method === "POST") {
@@ -221,8 +242,16 @@ export async function installMockApi(page, opts = {}) {
 
     // Inscripciones, misiones, check-ins
     let m;
+    // Encuestas y temas (knet-frontend#36)
+    if ((m = /^\/api\/me\/surveys\/(.+)$/.exec(path)) && method === "POST") { state.surveysSent.push({ eventId: m[1], body }); return json(201, { survey: { eventId: m[1], ...body }, created: true }); }
+    if (path === "/api/topics") return json(200, { topics: ["Agentes de IA", "Datos", "Ciberseguridad", "Gemelos digitales", "Smart cities"] });
     if ((m = /^\/api\/me\/registrations\/(.+)$/.exec(path))) {
-      if (method === "POST") { state.registrations.add(m[1]); return json(201, { eventId: m[1], registered: true }); }
+      if (method === "POST") {
+        const a = state.admin.get(m[1]);
+        const full = state.full.has(m[1]) || (a && a.capacity != null && a.regs.length >= a.capacity);
+        if (full && !state.registrations.has(m[1])) return json(409, { error: "event_full", message: "El evento completó su aforo", capacity: a ? a.capacity : 1 });
+        state.registrations.add(m[1]); return json(201, { eventId: m[1], registered: true });
+      }
       state.registrations.delete(m[1]); return json(204);
     }
     if (path === "/api/me/missions") return json(200, { missions: [...state.missions].map(([code, xp]) => ({ code, xp, completed: true })), xp: state.user.xp });

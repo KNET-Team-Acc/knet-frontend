@@ -6,6 +6,9 @@
  * catálogo sembrado (catalog: true) salen en solo lectura porque db:seed los reescribe en cada despliegue.
  * Cada paso guarda en el servidor (borrador). Publicar lo hace visible en GET /api/events: el motor lo integra
  * como evento hosted (mergeEvents) con su agenda, misiones y recinto.
+ * knet-frontend#36: aforo (detalles; barra inscritos/aforo en la lista), vistas «Inscritos» (st.view.k = "regs",
+ * paginada y exportable a CSV) y «Calificaciones» ("rates") por evento, y varios temas por charla (st.topics, hasta 6,
+ * del catálogo de GET /api/topics o escritos a mano) con un selector que se repinta solo (paintTopics).
  *
  * El motor (knetApp.js) crea el panel con createOrganizer(ctx) y le delega los clics, envíos y cambios de
  * #appPanel que tengan data-org. Todos los textos van por ctx.t / ctx.tf (claves org.* de I18N en navigation.js).
@@ -18,6 +21,14 @@ const FORMATS = ["Presencial", "Híbrido", "Virtual"];
 const DEFAULT_INFO = { tone: ["#1E1452", "#0E3A4A"], accent: "#BE82FF", lema: "", para: "", formato: ["Presencial"], agenda: [], llevas: [] };
 const URL_RE = /^https?:\/\/[^\s"'<>`]+$/i;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
+const TOPIC_MAX = 6;
+const REG_PAGE = 50;
+// Temas de respaldo si la API no responde GET /api/topics (los del evento se suman siempre)
+const LOCAL_TOPICS = ["Agentes de IA", "IA generativa", "MCP", "RAG", "Datos", "Analítica", "Ciberseguridad", "Nube", "Gemelos digitales",
+  "IoT", "Transición energética", "Smart cities", "Open Finance", "Fintech", "Educación", "Talento", "Liderazgo", "Producto", "Innovación", "Startups", "Sostenibilidad"];
+// Comparar temas sin mayúsculas ni tildes
+const fold = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const cleanTopic = (s) => String(s || "").replace(/[<>"]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 // JSON con las claves ordenadas: PostgreSQL (jsonb) no conserva el orden de las claves del recinto
@@ -43,7 +54,8 @@ export function createOrganizer(ctx) {
   const { api, ApiError, isOffline, t, tf, esc, svg, toast } = ctx;
   // Plural: «org.x.one» para 1 (p. ej. «1 charla»), «org.x» para el resto
   const tn = (k, n) => tf(n === 1 ? `${k}.one` : k, n);
-  const st = { list: null, loading: false, cur: null, step: 0, busy: false, msg: null, ask: null, days: null, agenda: null, sDay: 0, dirty: false, scope: "mine" };
+  const st = { list: null, loading: false, cur: null, step: 0, busy: false, msg: null, ask: null, days: null, agenda: null, sDay: 0, dirty: false, scope: "mine",
+    view: null, topics: [], topicCat: null };
   const allScope = () => st.scope === "all" && ctx.isAdmin();
   const notMine = (e) => !!(e && e.owner && e.owner.id && e.owner.id !== ctx.myId());
   // Repinta el panel (lo escrito y no guardado se descarta: dirty evita que un refresh() del motor lo borre antes)
@@ -58,6 +70,7 @@ export function createOrganizer(ctx) {
       if (e.status === 403) return t("org.err.owner");
       if (e.status === 401) return t("org.err.session");
       if (e.status === 404) return t("org.err.gone");
+      if (b.error === "capacity_below_registrations") return tf("org.err.capBelow", b.registrations ?? "?");
       if (b.error === "validation_error" && Array.isArray(b.issues) && b.issues.length) return b.issues.map((i) => i.message).slice(0, 3).join(" · ");
       if (b.message) return b.message;
     }
@@ -103,7 +116,7 @@ export function createOrganizer(ctx) {
   async function edit(id) {
     await run(async () => { adopt(await api.admin.getEvent(id)); st.step = 0; });
   }
-  function backToList() { st.cur = null; st.step = 0; setMsg(null); st.ask = null; loadList(); }
+  function backToList() { st.cur = null; st.step = 0; setMsg(null); st.ask = null; st.topics = []; loadList(); }
 
   /* ---------- Vistas ---------- */
   const info = () => ({ ...DEFAULT_INFO, ...clone(st.cur.info || {}) });
@@ -113,9 +126,19 @@ export function createOrganizer(ctx) {
   const busyAttr = () => (st.busy ? "disabled aria-busy=\"true\"" : "");
 
   function itemActions(e) {
-    if (e.catalog) return `<span class="chip" title="${esc(t("org.catalogHint"))}">${svg("lock")}${t("org.catalog")}</span>`;
-    return `${statusChip(e.status)}<button type="button" class="btn btn-ghost btn-sm" data-org="edit" data-v="${esc(e.id)}" ${busyAttr()}>${svg("pen")}${t("org.edit")}</button>
+    const views = `<button type="button" class="btn btn-ghost btn-sm" data-org="regs" data-v="${esc(e.id)}" ${busyAttr()}>${svg("users")}${t("org.regs")}</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-org="rates" data-v="${esc(e.id)}" ${busyAttr()}>${svg("star")}${t("org.rates")}</button>`;
+    if (e.catalog) return `<span class="chip" title="${esc(t("org.catalogHint"))}">${svg("lock")}${t("org.catalog")}</span>${views}`;
+    return `${statusChip(e.status)}<button type="button" class="btn btn-ghost btn-sm" data-org="edit" data-v="${esc(e.id)}" ${busyAttr()}>${svg("pen")}${t("org.edit")}</button>${views}
               <button type="button" class="pill-btn ${st.ask === "del:" + e.id ? "danger" : ""}" data-org="del" data-v="${esc(e.id)}" ${busyAttr()}>${st.ask === "del:" + e.id ? t("org.delSure") : t("org.del")}</button>`;
+  }
+  /* Inscritos frente al aforo: barra y «Completo» (sin aforo, solo el número de inscritos) */
+  const regsOf = (e) => (Number.isInteger(e.registrations) ? e.registrations : e.counts ? e.counts.registrations : 0) || 0;
+  function capHTML(e) {
+    const n = regsOf(e), cap = Number.isInteger(e.capacity) ? e.capacity : null;
+    if (!cap) return `<span>${svg("users")}${tn("org.countRegs", n)}</span>`;
+    const pct = Math.min(100, Math.round((n / cap) * 100)), full = n >= cap;
+    return `<span class="org-cap ${full ? "is-full" : ""}"><span class="org-cap-bar" role="meter" aria-valuemin="0" aria-valuemax="${cap}" aria-valuenow="${n}" aria-label="${esc(tf("org.cap.aria", n, cap))}"><i style="width:${pct}%"></i></span><span class="tabular">${esc(tf("org.cap.of", n, cap))}</span>${full ? `<span class="chip chip-danger">${t("org.cap.full")}</span>` : ""}</span>`;
   }
   function listHTML() {
     const evs = st.list || [], all = allScope();
@@ -128,7 +151,7 @@ export function createOrganizer(ctx) {
         : evs.length ? `<ul class="org-list">${evs.map((e) => `<li class="org-item" data-org-ev="${esc(e.id)}">
             <span class="org-cover" style="--a:${esc((e.info && e.info.tone && e.info.tone[0]) || "#1E1452")};--b:${esc((e.info && e.info.tone && e.info.tone[1]) || "#0E3A4A")}" aria-hidden="true">${esc((e.name || "?").slice(0, 1).toUpperCase())}</span>
             <div class="min-w-0"><div class="org-item-t">${esc(e.name)}</div>
-              <div class="me-meta">${all && notMine(e) ? `<span class="org-owner">${svg("users")}${esc(tf("org.by", e.owner.name || e.owner.email || "?"))}</span>` : ""}<span>${svg("pin")}${esc(e.city)}</span><span>${svg("calendar")}${esc(e.dateLabel || t("org.noDates"))}</span><span>${svg("mic")}${tn("org.countTalks", e.counts ? e.counts.sessions : 0)}</span><span>${svg("users")}${tn("org.countRegs", e.counts ? e.counts.registrations : 0)}</span></div></div>
+              <div class="me-meta">${all && notMine(e) ? `<span class="org-owner">${svg("users")}${esc(tf("org.by", e.owner.name || e.owner.email || "?"))}</span>` : ""}<span>${svg("pin")}${esc(e.city)}</span><span>${svg("calendar")}${esc(e.dateLabel || t("org.noDates"))}</span><span>${svg("mic")}${tn("org.countTalks", e.counts ? e.counts.sessions : 0)}</span>${capHTML(e)}</div></div>
             <div class="org-item-a">${itemActions(e)}</div>
           </li>`).join("")}</ul>`
         : `<div class="me-empty">${svg("calendar")}<span>${t(all ? "org.emptyAll" : "org.empty")}</span><button type="button" class="pill-btn" data-org="new">${t("org.create")} ${svg("arrow")}</button></div>`}
@@ -153,6 +176,7 @@ export function createOrganizer(ctx) {
       ${field(t("org.f.venue"), `<input class="input" name="venueName" maxlength="160" value="${esc(c.venueName || "")}" placeholder="${t("org.f.venuePh")}">`)}
       ${field(t("org.f.format"), `<select class="input" name="format">${FORMATS.map((f) => `<option value="${f}" ${i.formato[0] === f ? "selected" : ""}>${t("org.fmt." + f)}</option>`).join("")}</select>`)}
       ${field(`${t("org.f.url")} <span class="text-mute">(${t("org.optional")})</span>`, `<input class="input" name="sourceUrl" type="url" maxlength="500" value="${esc(c.sourceUrl || "")}" placeholder="https://">`)}
+      ${field(`${t("org.f.capacity")} <span class="text-mute">(${t("org.optional")})</span>`, `<input class="input" name="capacity" type="number" inputmode="numeric" min="1" max="100000" step="1" value="${Number.isInteger(c.capacity) ? c.capacity : ""}" placeholder="${t("org.f.capacityPh")}" aria-describedby="orgCapHint"><small class="text-mute text-[12px]" id="orgCapHint">${c.id ? esc(tf("org.f.capacityNow", regsOf(c))) : t("org.f.capacityHint")}</small>`)}
       ${field(t("org.f.desc"), `<textarea class="input" name="description" rows="3" maxlength="600" placeholder="${t("org.f.descPh")}">${esc(c.description || "")}</textarea>`, true)}
       ${field(t("org.f.para"), `<input class="input" name="para" maxlength="300" value="${esc(i.para)}" placeholder="${t("org.f.paraPh")}">`, true)}
       ${field(`${t("org.f.tags")} <span class="text-mute">(${t("org.f.tagsHint")})</span>`, `<input class="input" name="tags" maxlength="400" value="${esc((c.tags || []).join(", "))}" placeholder="Datos, IA, Cloud">`, true)}
@@ -195,7 +219,7 @@ export function createOrganizer(ctx) {
     if (!c.days.length) return `<div class="me-empty">${svg("calendar")}<span>${t("org.ses.noDays")}</span><button type="button" class="pill-btn" data-org="step" data-v="1">${t("org.step.days")} ${svg("arrow")}</button></div>`;
     const day = Math.min(st.sDay, c.days.length - 1), mine = c.sessions.filter((s) => s.day === day).sort((a, b) => a.time.localeCompare(b.time));
     return `<div class="me-seg org-dayseg" role="tablist" aria-label="${t("org.ses.days")}">${c.days.map((d, i) => `<button type="button" role="tab" class="me-seg-b" data-org="sday" data-v="${i}" aria-selected="${i === day}">${tf("org.dayN", i + 1)} · ${esc(ctx.dayTxt(d))}</button>`).join("")}</div>
-      <ul class="org-list">${mine.map((s) => `<li class="org-item org-item-s"><span class="time tabular">${esc(s.time)}</span><div class="min-w-0"><div class="org-item-t">${esc(s.title)}</div><div class="me-meta"><span class="chip">${esc(t("org.kind." + s.kind))}</span>${s.room ? `<span>${svg("pin")}${esc(s.room)}</span>` : ""}${s.speaker ? `<span>${svg("mic")}${esc(s.speaker)}</span>` : ""}</div></div>
+      <ul class="org-list">${mine.map((s) => `<li class="org-item org-item-s"><span class="time tabular">${esc(s.time)}</span><div class="min-w-0"><div class="org-item-t">${esc(s.title)}</div><div class="me-meta"><span class="chip">${esc(t("org.kind." + s.kind))}</span>${s.room ? `<span>${svg("pin")}${esc(s.room)}</span>` : ""}${s.speaker ? `<span>${svg("mic")}${esc(s.speaker)}</span>` : ""}</div>${topicsOf(s).length ? `<div class="org-ttags">${topicsOf(s).map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>` : ""}</div>
         <button type="button" class="btn btn-ghost btn-sm" data-org="sesDel" data-v="${s.id}" aria-label="${tf("org.ses.del", s.title)}" ${busyAttr()}>${svg("x")}</button></li>`).join("") || `<li class="dempty">${svg("mic")} ${t("org.ses.none")}</li>`}</ul>
       <form class="ne-form org-form" data-org-form="session" novalidate>
         <div class="av-lbl gf-wide">${t("org.ses.add")}</div>
@@ -205,9 +229,113 @@ export function createOrganizer(ctx) {
         ${field(t("org.f.title"), `<input class="input" name="title" maxlength="160" required placeholder="${t("org.f.titlePh")}">`, true)}
         ${field(t("org.f.room"), `<input class="input" name="room" maxlength="80" placeholder="${t("org.f.roomPh")}">`)}
         ${field(t("org.f.speaker"), `<input class="input" name="speaker" maxlength="120" list="orgSpk"><datalist id="orgSpk">${c.speakers.map((p) => `<option value="${esc(p.name)}">`).join("")}</datalist>`)}
-        ${field(t("org.f.topic"), `<select class="input" name="tag"><option value="">${t("org.f.noTopic")}</option>${(c.tags || []).map((x) => `<option>${esc(x)}</option>`).join("")}</select>`)}
+        <fieldset class="gf-f gf-wide org-topics"><legend>${t("org.f.topics")} <span class="text-mute">(${tf("org.f.topicsHint", TOPIC_MAX)})</span></legend><div id="orgTopics">${topicsHTML()}</div></fieldset>
         <div class="gf-wide gf-form-foot"><button type="submit" class="btn btn-primary" ${busyAttr()}>${svg("spark")}${t("org.ses.addBtn")}</button></div>
       </form>`;
+  }
+
+  /* ---------- Temas de las charlas (hasta 6, del catálogo o propios) ---------- */
+  const topicsOf = (s) => (Array.isArray(s.tags) && s.tags.length ? s.tags : s.tag ? [s.tag] : []);
+  function topicCatalog() {
+    const out = new Map();
+    [...(st.cur.tags || []), ...(st.topicCat || LOCAL_TOPICS)].forEach((x) => { const c = cleanTopic(x); if (c && !out.has(fold(c))) out.set(fold(c), c); });
+    return [...out.values()];
+  }
+  async function loadTopics() {
+    if (st.topicCat) return;
+    st.topicCat = LOCAL_TOPICS;
+    try { const r = await api.topics(); if (Array.isArray(r.topics) && r.topics.length) { st.topicCat = r.topics.map(cleanTopic).filter(Boolean).slice(0, 200); paintTopics(); } } catch { /* sin API: catálogo local */ }
+  }
+  function topicsHTML(q = "") {
+    const sel = st.topics, full = sel.length >= TOPIC_MAX, nq = fold(q), have = new Set(sel.map(fold));
+    const sug = full ? [] : topicCatalog().filter((x) => !have.has(fold(x)) && (!nq || fold(x).includes(nq))).slice(0, 10);
+    const custom = cleanTopic(q), canAdd = !full && custom && !have.has(fold(custom)) && !topicCatalog().some((x) => fold(x) === fold(custom));
+    return `<div class="org-tsel" aria-live="polite">${sel.map((x, i) => `<span class="org-tchip">${esc(x)}<button type="button" data-org="topicDel" data-v="${i}" aria-label="${esc(tf("org.topic.del", x))}">${svg("x")}</button></span>`).join("") || `<span class="text-mute text-[13px]">${t("org.topic.none")}</span>`}</div>
+      ${full ? `<p class="text-mute text-[12.5px]">${tf("org.topic.max", TOPIC_MAX)}</p>` : `<input class="input" id="orgTopicQ" type="search" maxlength="60" autocomplete="off" value="${esc(q)}" placeholder="${t("org.topic.ph")}" aria-label="${t("org.topic.ph")}">
+      <div class="org-tsug">${sug.map((x) => `<button type="button" class="org-chk" data-org="topicAdd" data-v="${esc(x)}"><span aria-hidden="true">+</span>${esc(x)}</button>`).join("")}${canAdd ? `<button type="button" class="org-chk is-new" data-org="topicAdd" data-v="${esc(custom)}">${esc(tf("org.topic.add", custom))}</button>` : ""}${!sug.length && !canAdd && nq ? `<span class="text-mute text-[13px]">${esc(tf("org.topic.noMatch", q))}</span>` : ""}</div>`}`;
+  }
+  /* Repinta solo el selector (sin tocar el resto del formulario de la charla) */
+  function paintTopics(focusQ) {
+    const box = document.getElementById("orgTopics"); if (!box) return;
+    const q = document.getElementById("orgTopicQ"), val = q ? q.value : "";
+    box.innerHTML = topicsHTML(focusQ === "clear" ? "" : val);
+    const nq = document.getElementById("orgTopicQ");
+    if (focusQ && nq) { nq.focus(); nq.setSelectionRange(nq.value.length, nq.value.length); }
+  }
+  function addTopic(x) {
+    const c = cleanTopic(x); if (!c || st.topics.length >= TOPIC_MAX || st.topics.some((y) => fold(y) === fold(c))) return;
+    st.topics.push(c); st.dirty = true; paintTopics("clear");
+  }
+
+  /* ---------- Inscritos y calificaciones de un evento ---------- */
+  async function openView(k, id) {
+    const e = (st.list || []).find((x) => x.id === id) || (st.cur && st.cur.id === id ? st.cur : { id, name: id });
+    st.view = { k, ev: e, data: null, offset: 0, err: null }; setMsg(null); rr();
+    await loadView();
+  }
+  async function loadView() {
+    const v = st.view; if (!v) return;
+    v.loading = true;
+    try { v.data = v.k === "regs" ? await api.admin.listRegistrations(v.ev.id, { limit: REG_PAGE, offset: v.offset }) : await api.admin.surveys(v.ev.id); v.err = null; }
+    catch (e) { v.err = errText(e); if (e instanceof ApiError && e.status === 403 && (e.body || {}).error === "forbidden_role") ctx.onRoleLost(); }
+    finally { v.loading = false; if (st.view === v) rr(); }
+  }
+  const fmtDate = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(ctx.locale(), { day: "numeric", month: "short", year: "numeric" }); };
+  function regsHTML(v) {
+    const d = v.data, e = v.ev;
+    if (!d) return `<div class="dempty">${svg("clock")} ${t("org.loading")}</div>`;
+    const rows = d.registrations || [], from = d.total ? v.offset + 1 : 0, to = v.offset + rows.length;
+    return `<div class="org-vsum">${capHTML({ ...e, capacity: d.capacity, registrations: d.total })}
+        <button type="button" class="btn btn-ghost btn-sm" data-org="csv" ${d.total ? "" : "disabled"} ${busyAttr()}>${svg("file")}${t("org.regs.csv")}</button></div>
+      ${rows.length ? `<div class="org-table" role="table" aria-label="${esc(tf("org.regs.title", e.name))}">
+        <div class="org-tr org-th" role="row"><span role="columnheader">${t("org.regs.name")}</span><span role="columnheader">${t("org.regs.role")}</span><span role="columnheader">${t("org.regs.email")}</span><span role="columnheader">${t("org.regs.date")}</span></div>
+        ${rows.map((r) => `<div class="org-tr" role="row"><span role="cell" class="org-td-n" data-l="${t("org.regs.name")}"><b>${esc(r.name || "—")}</b></span><span role="cell" data-l="${t("org.regs.role")}">${esc([r.role, r.company].filter(Boolean).join(" · ") || "—")}</span><span role="cell" data-l="${t("org.regs.email")}" class="org-td-e">${esc(r.email || "—")}</span><span role="cell" data-l="${t("org.regs.date")}" class="tabular">${esc(fmtDate(r.createdAt))}</span></div>`).join("")}
+      </div>
+      <div class="org-pager"><span class="text-mute text-[13px] tabular">${esc(tf("org.regs.range", from, to, d.total))}</span>
+        <span class="flex gap-2"><button type="button" class="btn btn-ghost btn-sm" data-org="page" data-v="-1" ${v.offset > 0 ? "" : "disabled"}>${svg("chevl")}${t("org.prev")}</button><button type="button" class="btn btn-ghost btn-sm" data-org="page" data-v="1" ${to < d.total ? "" : "disabled"}>${t("org.next")}${svg("chev")}</button></span></div>`
+      : `<div class="me-empty">${svg("users")}<span>${t("org.regs.empty")}</span></div>`}`;
+  }
+  function ratesHTML(v) {
+    const d = v.data;
+    if (!d) return `<div class="dempty">${svg("clock")} ${t("org.loading")}</div>`;
+    if (!d.count) return `<div class="me-empty">${svg("star")}<span>${t("org.rates.empty")}</span></div>`;
+    const dist = d.distribution || {}, max = Math.max(1, ...[1, 2, 3, 4, 5].map((n) => dist[n] || 0)), avg = Number(d.avgRating) || 0;
+    const notes = (d.responses || []).filter((r) => r.comment || (r.answers && Array.isArray(r.answers.best) && r.answers.best.length));
+    return `<div class="org-rate">
+        <div class="org-rate-avg"><b class="tabular">${avg.toFixed(1)}</b><span class="org-stars" aria-label="${esc(tf("org.rates.avgAria", avg.toFixed(1)))}">${[1, 2, 3, 4, 5].map((n) => `<i class="${avg >= n - 0.25 ? "on" : avg >= n - 0.75 ? "half" : ""}">★</i>`).join("")}</span>
+          <span class="text-mute text-[13px]">${tn("org.rates.count", d.count)}${d.avgNps != null ? ` · ${esc(tf("org.rates.nps", Number(d.avgNps).toFixed(1)))}` : ""}</span></div>
+        <ul class="org-dist" aria-label="${t("org.rates.dist")}">${[5, 4, 3, 2, 1].map((n) => `<li><span class="tabular">${n}★</span><span class="org-dist-bar"><i style="width:${Math.round(((dist[n] || 0) / max) * 100)}%"></i></span><span class="tabular text-mute">${dist[n] || 0}</span></li>`).join("")}</ul>
+      </div>
+      <h4 class="av-lbl" style="margin-top:6px">${t("org.rates.comments")}</h4>
+      ${notes.length ? `<ul class="org-notes">${notes.map((r) => `<li><div class="org-note-h"><span class="org-stars sm">${[1, 2, 3, 4, 5].map((n) => `<i class="${r.rating >= n ? "on" : ""}">★</i>`).join("")}</span><span class="text-mute text-[12.5px]">${esc(r.sessionTitle ? tf("org.rates.session", r.sessionTitle) : t("org.rates.event"))} · ${esc(fmtDate(r.createdAt))}</span></div>
+          ${r.comment ? `<p>${esc(r.comment)}</p>` : ""}${r.answers && Array.isArray(r.answers.best) && r.answers.best.length ? `<div class="org-ttags">${r.answers.best.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>` : ""}</li>`).join("")}</ul>`
+      : `<p class="text-mute text-[13.5px]">${t("org.rates.noComments")}</p>`}`;
+  }
+  function viewHTML() {
+    const v = st.view, e = v.ev;
+    return `<article class="pcard" id="orgCard">
+      <header class="pcard-h"><div><span class="pcard-k">${t(v.k === "regs" ? "org.regs" : "org.rates")}</span><h2 class="pcard-t">${esc(e.name || e.id)}</h2></div>
+        <div class="flex flex-wrap items-center gap-2">${["regs", "rates"].map((k) => `<button type="button" class="btn btn-ghost btn-sm ${k === v.k ? "is-saved" : ""}" data-org="${k}" data-v="${esc(e.id)}" ${k === v.k ? 'aria-current="page"' : ""}>${svg(k === "regs" ? "users" : "star")}${t(k === "regs" ? "org.regs" : "org.rates")}</button>`).join("")}<button type="button" class="btn btn-ghost btn-sm" data-org="vback">${svg("chevl")}${t("org.back")}</button></div></header>
+      ${msgHTML()}
+      ${v.err ? `<p class="org-msg is-err" role="alert">${svg("info")}<span>${esc(v.err)}</span></p>` : v.k === "regs" ? regsHTML(v) : ratesHTML(v)}
+    </article>`;
+  }
+  /* CSV con todos los inscritos (se piden de 200 en 200). BOM para que Excel lea las tildes */
+  async function exportCsv() {
+    const v = st.view; if (!v || v.k !== "regs") return;
+    await run(async () => {
+      const all = [];
+      for (let off = 0; off < 20000; off += 200) {
+        const r = await api.admin.listRegistrations(v.ev.id, { limit: 200, offset: off });
+        all.push(...(r.registrations || [])); if (all.length >= r.total || !(r.registrations || []).length) break;
+      }
+      const cell = (x) => { const s = String(x ?? ""); return /[",\n;]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" : "") + s.replace(/"/g, '""')}"` : s; };
+      const head = ["org.regs.name", "org.regs.email", "org.regs.roleOnly", "org.regs.company", "org.regs.industry", "org.regs.date"].map((k) => cell(t(k))).join(",");
+      const body = all.map((r) => [r.name, r.email, r.role, r.company, r.industry, r.createdAt].map(cell).join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob(["\ufeff" + head + "\r\n" + body], { type: "text/csv;charset=utf-8" }));
+      const a = document.createElement("a"); a.href = url; a.download = `inscritos-${v.ev.id}.csv`; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }, t("org.regs.csvOk"));
   }
 
   function speakersHTML() {
@@ -293,7 +421,7 @@ export function createOrganizer(ctx) {
     </article>`;
   }
 
-  const html = () => (st.cur ? wizardHTML() : listHTML());
+  const html = () => (st.view ? viewHTML() : st.cur ? wizardHTML() : listHTML());
 
   /* ---------- Acciones ---------- */
   async function saveDetails(f) {
@@ -301,10 +429,13 @@ export function createOrganizer(ctx) {
       name: f.name.value.trim(), city: f.city.value, venueName: f.venueName.value.trim(), sourceUrl: f.sourceUrl.value.trim(), description: f.description.value.trim(),
       tags: list(f.tags.value, 12, 60), industries: [...f.querySelectorAll("[name=ind]:checked")].map((x) => x.value),
     };
+    const capRaw = f.capacity.value.trim(), capacity = capRaw === "" ? null : Number(capRaw);
     const bad = d.name.length < 3 ? t("org.v.name") : !d.city ? t("org.v.city") : d.description.length < 20 ? t("org.v.desc")
-      : d.sourceUrl && !URL_RE.test(d.sourceUrl) ? t("org.v.url") : !d.industries.length ? t("org.v.inds") : !d.tags.length ? t("org.v.tags") : "";
+      : d.sourceUrl && !URL_RE.test(d.sourceUrl) ? t("org.v.url") : !d.industries.length ? t("org.v.inds") : !d.tags.length ? t("org.v.tags")
+      : capacity !== null && !(Number.isInteger(capacity) && capacity >= 1 && capacity <= 100000) ? t("org.v.capacity")
+      : capacity !== null && c.id && capacity < regsOf(c) ? tf("org.err.capBelow", regsOf(c)) : "";
     if (bad) { fail(bad); return; }
-    const pos = ctx.cityPos(d.city), body = { ...d, sourceUrl: d.sourceUrl || null, ...(pos ? { lat: pos[0], lon: pos[1] } : {}) };
+    const pos = ctx.cityPos(d.city), body = { ...d, capacity, sourceUrl: d.sourceUrl || null, ...(pos ? { lat: pos[0], lon: pos[1] } : {}) };
     const i = info(), tone = [f.tone0.value, f.tone1.value].map((x, k) => (HEX_RE.test(x) ? x : DEFAULT_INFO.tone[k]));
     const days = c.days.length;
     const nextInfo = { ...i, tone, accent: HEX_RE.test(f.accent.value) ? f.accent.value : DEFAULT_INFO.accent, lema: d.description.slice(0, 300), para: f.para.value.trim().slice(0, 300),
@@ -312,7 +443,7 @@ export function createOrganizer(ctx) {
     await run(async () => {
       let r = c.id ? await api.admin.updateEvent(c.id, body) : await api.admin.createEvent(body);
       r = await api.admin.setInfo(r.event.id, nextInfo);
-      const isNew = !c.id; adopt(r); st.step = 1;
+      const isNew = !c.id; adopt(r); st.step = 1; loadTopics();
       if (isNew) toast(`<b>${esc(t("org.t.draft"))}</b><div class="text-[13px] text-mute">${esc(r.event.name)}</div>`, "pen");
     }, t("org.ok.saved"));
   }
@@ -334,10 +465,11 @@ export function createOrganizer(ctx) {
     }, t("org.ok.saved"));
   }
   async function addSession(f) {
-    const b = { day: +f.day.value, time: f.time.value, kind: f.kind.value, title: f.title.value.trim(), room: f.room.value.trim(), speaker: f.speaker.value.trim(), tag: f.tag.value || null };
+    const tags = st.topics.slice(0, TOPIC_MAX);
+    const b = { day: +f.day.value, time: f.time.value, kind: f.kind.value, title: f.title.value.trim(), room: f.room.value.trim(), speaker: f.speaker.value.trim(), tags, tag: tags[0] || null };
     const bad = !/^\d{2}:\d{2}$/.test(b.time) ? t("org.v.time") : b.title.length < 3 ? t("org.v.title") : "";
     if (bad) { fail(bad); return; }
-    await run(async () => { await api.admin.addSession(st.cur.id, b); adopt(await api.admin.getEvent(st.cur.id)); }, tf("org.ok.session", b.title));
+    await run(async () => { await api.admin.addSession(st.cur.id, b); adopt(await api.admin.getEvent(st.cur.id)); st.topics = []; }, tf("org.ok.session", b.title));
   }
   async function addSpeaker(f) {
     const name = f.name.value.trim(), style = f.avatar.value;
@@ -375,7 +507,7 @@ export function createOrganizer(ctx) {
     else if (k === "scope") { if (st.scope !== v) { st.scope = v === "all" ? "all" : "mine"; st.list = null; st.ask = null; setMsg(null); rr(); loadList(); } }
     else if (k === "del") del(v);
     else if (k === "back") backToList();
-    else if (k === "step") { if (ORG_STEPS[st.step] === "days") readDaysForm(b.closest("#orgCard").querySelector("[data-org-form=days]")); st.step = Math.max(0, Math.min(ORG_STEPS.length - 1, +v)); setMsg(null); st.ask = null; rr(); }
+    else if (k === "step") { if (ORG_STEPS[st.step] === "days") readDaysForm(b.closest("#orgCard").querySelector("[data-org-form=days]")); st.step = Math.max(0, Math.min(ORG_STEPS.length - 1, +v)); setMsg(null); st.ask = null; rr(); if (ORG_STEPS[st.step] === "sessions") loadTopics(); }
     else if (k === "dayAdd" || k === "dayDel" || k === "agAdd" || k === "agDel") {
       readDaysForm(b.closest("form"));
       if (k === "dayAdd") { const last = st.days[st.days.length - 1]; const n = last ? new Date(`${last}T12:00:00`) : new Date(); n.setDate(n.getDate() + (last ? 1 : 30)); st.days.push(n.toISOString().slice(0, 10)); }
@@ -392,6 +524,12 @@ export function createOrganizer(ctx) {
     else if (k === "publish") publish(true);
     else if (k === "unpublish") publish(false);
     else if (k === "explore") ctx.goExplore(st.cur.id);
+    else if (k === "regs" || k === "rates") openView(k, v);
+    else if (k === "vback") { st.view = null; setMsg(null); rr(); loadList(); }
+    else if (k === "page" && st.view) { st.view.offset = Math.max(0, st.view.offset + (+v) * REG_PAGE); loadView(); }
+    else if (k === "csv") exportCsv();
+    else if (k === "topicAdd") addTopic(v);
+    else if (k === "topicDel") { st.topics.splice(+v, 1); paintTopics(true); }
     else return false;
     return true;
   }
@@ -399,6 +537,9 @@ export function createOrganizer(ctx) {
     const f = e.target.closest("[data-org-form]"); if (!f) return false;
     e.preventDefault();
     const k = f.dataset.orgForm;
+    // Enter en el buscador de temas agrega el tema (no envía la charla)
+    const tq = document.activeElement && document.activeElement.id === "orgTopicQ" ? document.activeElement : null;
+    if (k === "session" && tq) { if (tq.value.trim()) addTopic(tq.value); return true; }
     if (k === "details") saveDetails(f);
     else if (k === "days") saveDays(f);
     else if (k === "session") addSession(f);
@@ -409,6 +550,7 @@ export function createOrganizer(ctx) {
   /* Vista previa de la portada mientras se eligen los colores */
   function onInput(e) {
     if (e.target.closest("[data-org-form]")) st.dirty = true;
+    if (e.target.id === "orgTopicQ") { paintTopics(true); return true; }
     const f = e.target.closest("[data-org-form=details]"); if (!f) return false;
     const p = f.querySelector("#orgCoverPrev");
     if (p && ["tone0", "tone1", "accent", "name"].includes(e.target.name)) {
@@ -418,7 +560,7 @@ export function createOrganizer(ctx) {
     return true;
   }
   /* Nueva sesión de otra cuenta o rol retirado: olvidar lo cargado */
-  function reset() { Object.assign(st, { list: null, loading: false, cur: null, step: 0, busy: false, msg: null, ask: null, days: null, agenda: null, sDay: 0, dirty: false, scope: "mine" }); }
+  function reset() { Object.assign(st, { list: null, loading: false, cur: null, step: 0, busy: false, msg: null, ask: null, days: null, agenda: null, sDay: 0, dirty: false, scope: "mine", view: null, topics: [] }); }
 
-  return { html, open, startNew, onClick, onSubmit, onInput, reset, get editing() { return !!st.cur; }, get dirty() { return st.dirty; } };
+  return { html, open, startNew, onClick, onSubmit, onInput, reset, get editing() { return !!st.cur || !!st.view; }, get dirty() { return st.dirty; } };
 }
