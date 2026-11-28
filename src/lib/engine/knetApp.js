@@ -2811,7 +2811,7 @@ export function bootKnetApp() {
             <p class="text-[14px] text-mute">${esc(t(A.avatar ? "ph.confirmBody" : "ph.confirmBodyNew"))}</p>
             <div class="ph-acts"><button type="button" class="btn btn-primary btn-sm" data-phavyes>${svg("check")}${esc(t("ph.confirmYes"))}</button><button type="button" class="btn btn-ghost btn-sm" data-phavno>${esc(t("ph.confirmNo"))}</button></div>
           </div>` : `<div class="ph-acts">${acts}</div>
-          <p id="phMsg" class="ph-msg text-[13px] text-mute" role="status">${esc(t(phDraft ? "ph.ready" : "ph.note"))}</p>
+          <p id="phMsg" class="ph-msg text-[13px] text-mute" role="status">${phDraft ? esc(t("ph.ready")) : ""}</p>
           ${local ? `<p class="text-[12.5px] text-mute">${esc(t("ph.localNote"))}</p>` : ""}`}
         </div>
       </div>
