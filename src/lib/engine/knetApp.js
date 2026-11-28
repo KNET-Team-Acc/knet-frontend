@@ -24,6 +24,7 @@ import { COFFEE_SLOTS, QR_PLACES, SUMMIT_POOL } from "@/data/networking.js";
 import { AV_SKIN, AV_HAIRC, AV_OUT, AV_HAIR, AV_ACC, AV_XHAIR, AV_XACC, AV_GENDER } from "@/data/avatar.js";
 import { SV_ASPECTS, SV_BEST, SV_FACES } from "@/data/survey.js";
 import { PDF_MAP, PDF_FONTS } from "@/data/pdf-fonts.js";
+import { publishView } from "@/state/engineStore.js";
 import { queueOp as queueOpIn, flushQueue, moveXp as moveXpIn, adoptServerAction as adoptServerActionIn, sha256, verifyChain } from "./sync-core.js";
 import { api, ApiError, isOffline, API_URL, getUserId, setUserId, apiEnabled, hasSession, sessionUserId, sessionEmail, clearSession, accountAvailable, onApiEvent, streamUrl, qrTokenExpiry } from "@/services/api.js";
 import qrcode from "qrcode-generator";
@@ -1332,7 +1333,9 @@ export function bootKnetApp() {
   const act = (a, v, label, cls = "pill-btn") => ADMIN_NO_ACTS.includes(a) && isAdminMode() ? "" : `<button type="button" class="${cls}" data-act="${a}" data-v="${esc(v)}">${label}</button>`;
   const avatarBg = (i) => ["linear-gradient(135deg,#A100FF,#7500C0)", "linear-gradient(135deg,#2F55E0,#7500C0)", "linear-gradient(135deg,#10B981,#2F55E0)"][i % 3];
 
-  const landingView = $("#top"), appView = $("#appView"), panel = $("#appPanel");
+  // #appPanel es de React: el motor pinta sus pestañas en #engineTab; las que son componentes React (REACT_TABS) las
+  // pinta ReactTab con la vista que el motor publica en src/state/engineStore.js (knet-frontend#22)
+  const landingView = $("#top"), appView = $("#appView"), panel = $("#appPanel"), engineHost = $("#engineTab");
   let curTab = "perfil", inApp = false, pendingTarget = null;
 
   function award(mut, xp, msg, icon = "check", kind = "xp") {
@@ -1400,17 +1403,9 @@ export function bootKnetApp() {
 
   /* ---- Exp 01 · Perfil + grafo ---- */
   
+  /* Tarjeta del grafo de «Mi red» (#networkCard). Los datos personales los pinta ProfileTab.jsx (perfilView()) */
   function perfilParts() {
-    const p = PERSONAS[A.ind], d = IND[A.ind], sc = A.scopes; let k = 0;
-    const srcOf = (f) => (A.profile && A.profile.src && A.profile.src[f]) || "mcp";
-    const kv = (field, label, v, mcpTag, hidden) => {
-      if (editField === field) return kvEditor(field, label);
-      const id = "kvd" + (k++), own = srcOf(field), s = hidden ? "off" : own === "mcp" ? mcpTag : own;
-      const tag = s === "off" ? "Sin permiso" : s === "manual" ? "Manual" : s === "edited" ? "Editado" : s.replace("+", "");
-      const ic = s === "off" ? "lock" : s === "manual" || s === "edited" ? "pen" : "info";
-      return `<div class="kv-wrap"><div class="kv"><span class="kv-k">${label}</span><span class="kv-v">${hidden ? "Oculto por ti" : esc(v)}</span><span class="kv-act"><button type="button" class="kv-pen" data-act="pfedit" data-v="${field}" aria-label="Editar ${label}" title="Editar ${label}">${svg("pen")}</button></span></div></div>`; };
-    const mode = profileMode();
-    const scopes = [["profile", "Titular y rol actual", "Obligatorio para usar KNET"], ["industry", "Industria y seniority", "Mejora el matchmaking"], ["interests", "Habilidades e intereses", "Sugerencias de charlas y misiones"], ["network", "Red de contactos", "Activa el grafo de contactos del Summit"]];
+    const sc = A.scopes;
     let net;
     if (!sc.network) net = `<article class="pcard pcard-locked" id="networkCard"><div class="locked-row"><span class="ico-tile" style="background:rgba(var(--w-rgb),.06);color:var(--muted)">${svg("lock")}</span><div><h2 class="pcard-t" style="margin:0">Grafo de contactos</h2><p class="text-mute text-[14px]">Activa <b>Red de contactos</b> en Permisos MCP para ver quién conoce a quién en el Summit.</p></div></div></article>`;
     else net = `<article class="pcard" id="networkCard"><header class="pcard-h"><div><span class="pcard-k">Red de contactos</span><h2 class="pcard-t">Tu red dentro del Summit</h2></div><span class="chip chip-emerald" id="graphStats">${svg("users")}Grafo listo</span></header>
@@ -1418,19 +1413,7 @@ export function bootKnetApp() {
         <div class="graph-wrap"><canvas id="netGraph" role="img" aria-label="Grafo de contactos: tú en el centro y alrededor tus matches y conexiones reales"></canvas><div class="graph-tip" id="graphTip" hidden></div></div>
         ${graphLegendHTML()}
         <div class="graph-info" id="graphInfo" aria-live="polite">Toca o pasa el cursor sobre un nodo para ver cómo llegas a esa persona.</div></article>`;
-    return {
-      data: `<article class="pcard">
-          <header class="pcard-h"><div><span class="pcard-k">Experiencia 01</span><h2 class="pcard-t">Mis datos personales</h2></div>${mode === "mcp" ? `<span class="chip chip-emerald">${svg("check")}Sincronizado</span>` : mode === "manual" ? `<span class="chip chip-accent">${svg("pen")}Perfil manual</span>` : `<span class="chip chip-accent">${svg("pen")}LinkedIn + manual</span>`}</header>
-          <div class="kv-list">
-            ${kv("name", "Nombre", p.name, "profile.read")}${kv("role", "Rol", d.role, "profile.read")}${kv("company", "Empresa", p.company || "No indicada", "profile.read")}
-            ${kv("ind", "Industria", d.label, "profile.read+", !sc.industry)}
-            ${kv("seniority", "Seniority", p.seniority, "profile.read+", !sc.industry)}
-            ${kv("interests", "Intereses", p.interests.join(" · "), "interests.infer", !sc.interests)}
-            ${kv("location", "Ciudad", p.location || "No indicada", "profile.read")}
-          </div>
-        </article>`,
-      net, qr: qrCardHTML()
-    };
+    return { net };
   }
   let graphRaf = 0, graphIntro = true, graphRO = null;
   function seeded(seed) { let x = seed % 2147483647; if (x <= 0) x += 2147483646; return () => (x = x * 16807 % 2147483647, (x - 1) / 2147483646); }
@@ -1702,40 +1685,6 @@ export function bootKnetApp() {
         score: (m ? m[3] : 70) + fit.length * 9 + shared.length * 3, why: fit.length ? `Comparte el tema de la misión: ${fit.slice(0, 2).join(" y ")}` : shared.length ? `Tienen en común ${shared.slice(0, 2).join(" y ")}` : m ? m[4] : "Ya forma parte de tu red" }; })
       .sort((a, b) => b.score - a.score);
   }
-  function groupMissionsHTML() {
-    const st = groupState(), now = Date.now(), noConn = !A.connections.length;
-    let changed = false;
-    Object.values(st).forEach(x => { if (x.status === "invited" && x.due <= now) { x.status = "active"; changed = true; } });
-    if (changed) save();
-    return `<article class="pcard" id="groupCard">
-      <header class="pcard-h"><div><span class="pcard-k">Juega en equipo</span><h2 class="pcard-t">Misiones grupales</h2></div><span class="chip chip-cyan tabular">${svg("users")}${Object.values(st).filter(x => x.status === "done").length}/${GROUP_M.length}</span></header>
-      ${noConn ? `<div class="gm-note">${svg("info")}<span>Aún no tienes conexiones. Te sugerimos con quién conectar primero para cada misión.</span></div>` : ""}
-      <div class="gm-wrap"><ul class="gm-grid">${GROUP_M.map(g => { const x = st[g.id] || {}, cands = gmCandidates(g), alt = (x.alt || 0) % Math.max(1, cands.length), c = x.with ? cands.find(k => k.n === x.with) || cands[alt] : cands[alt];
-        if (!c) return "";
-        const other = cands.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" data-gm="next" data-v="${g.id}">${svg("shuffle")}Otra sugerencia</button>` : "";
-        const withName = x.with ? nm(x.with) : "";
-        const status = x.status === "done" ? `<span class="chip chip-emerald">${svg("check")}Completada con ${esc(first(withName))}</span>`
-          : x.status === "active" ? `<span class="chip chip-cyan">${svg("users")}En curso con ${esc(first(withName))}</span>`
-          : x.status === "invited" ? `<span class="chip">${svg("clock")}Esperando a ${esc(first(withName))}…</span>` : "";
-        const actions = x.status === "done" ? ""
-          : x.status === "active" ? `<button type="button" class="btn btn-emerald btn-sm" data-gm="done" data-v="${g.id}">${svg("check")}Marcar completada · +${g.xp} XP</button>`
-          : x.status === "invited" ? `<button type="button" class="btn btn-ghost btn-sm" data-gm="cancel" data-v="${g.id}">Cancelar invitación</button>`
-          : c.conn ? `<button type="button" class="btn btn-primary btn-sm" data-gm="invite" data-v="${g.id}" data-n="${esc(c.n)}">${svg("users")}Invitar a ${esc(first(c.name))}</button>${other}`
-          : isPending(c.n) ? `<span class="chip gm-pend">${svg("clock")}Solicitud enviada a ${esc(first(c.name))}</span>${other}`
-          : `<button type="button" class="btn btn-primary btn-sm" data-gm="connect" data-n="${esc(c.n)}">${svg("handshake")}Conectar con ${esc(first(c.name))}</button>${other}`;
-        return `<li class="gm2 ${x.status === "done" ? "done" : ""}">
-          <div class="gm2-head"><span class="gm2-ic">${svg(g.ico)}</span><div class="gm2-meta"><span>${g.sub}</span><span class="gm2-xp tabular">+${g.xp} XP</span></div></div>
-          <h3 class="gm2-title">${g.title}</h3>
-          ${status ? `<div>${status}</div>` : ""}
-          ${x.status === "done" ? `<p class="gm2-done">${svg("trophy")}Misión cumplida. Sumaste +${g.xp} XP con ${esc(withName)}.</p>` : `<div class="gm-sug">
-            <span class="gm-k">${x.with ? "Tu compañero" : c.conn ? "Mejor conexión para esta misión" : "Te sugerimos conectar con"}</span>
-            <div class="gm-p"><span class="gf-av" style="--h:${hashStr(c.n) % 360}">${esc(c.initials)}</span><div class="min-w-0"><div class="gm-name"><span>${esc(c.name)}</span><span class="gf-aff">${c.aff}%</span></div><div class="gm-role">${esc(c.role)}</div></div></div>
-            <p class="gm-why">${svg("spark")}<span>${esc(c.why)}</span></p>
-          </div>`}
-          ${actions ? `<div class="gm-actions">${actions}</div>` : ""}
-        </li>`; }).join("")}</ul></div>
-    </article>`;
-  }
   panel.addEventListener("click", (e) => {
     const b = e.target.closest("[data-gm]"); if (!b) return;
     const st = groupState(), id = b.dataset.v, g = GROUP_M.find(x => x.id === id), k = b.dataset.gm;
@@ -1755,14 +1704,6 @@ export function bootKnetApp() {
   let expPick = false, expAsk = null;
   const expConfirmHTML = () => { if (!expAsk || !A.exp) return ""; const from = EXPS.find(e => e.id === A.exp.id), to = EXPS.find(e => e.id === expAsk);
     return `<div class="exp-confirm" role="alertdialog" aria-label="Confirmar cambio de actividad">${svg("info")}<span>¿Estás seguro de cambiar <b>${from.name}</b> por <b>${to.name}</b>? Liberarás tu cupo en la actividad actual.</span><span class="exp-confirm-btns"><button type="button" class="btn btn-ghost btn-sm" data-act="expno">Cancelar</button><button type="button" class="btn btn-primary btn-sm" data-act="expjoin" data-v="${to.id}" data-confirm="1">Sí, cambiar</button></span></div>`; };
-  function expMissionHTML() {
-    if (!EXPS.length) return "";
-    const cur = A.exp && EXPS.find(e => e.id === A.exp.id);
-    return `<div class="mission special exp-mission ${cur ? "done" : ""}"><span class="ico-tile" style="width:40px;height:40px;background:rgba(251,146,60,.14);color:var(--t-orange);font-size:19px">${svg(cur ? cur.ic : "ticket")}</span>
-      <div class="min-w-0"><div class="font-semibold text-[14px] leading-snug">Inscríbete en una experiencia presencial (arte, cocina, deporte)</div><div class="text-[12px] ${cur ? "" : "text-mute"}" ${cur ? 'style="color:var(--t-emerald)"' : ""}>${cur ? `Inscrito: ${cur.name} · ${cur.time}` : `Elige una actividad · +${EXP_XP} XP`}</div></div>
-      ${act("goto", "quests:expCard", cur ? "Ver" : "Elegir", cur ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm")}
-    </div>`;
-  }
   /* Experiencias presenciales: tarjetas modulares, reutilizadas en Misiones y en Mis eventos */
   function expGridHTML(cur) {
     return `<div class="xp-wrap"><ul class="xp-grid">${EXPS.map(e => { const on = !!(cur && cur.id === e.id), ask = expAsk === e.id;
@@ -1774,14 +1715,6 @@ export function bootKnetApp() {
         <div class="xp-foot">${on ? `<span class="xp-mine">${svg("check")}Es tu actividad</span>`
           : `<button type="button" class="btn ${cur ? "btn-ghost" : "btn-primary"} btn-sm" data-act="expjoin" data-v="${e.id}">${svg(cur ? "shuffle" : "arrow")}${cur ? "Cambiar a esta" : "Inscribirme"}</button>`}</div>
       </li>`; }).join("")}</ul>${expConfirmHTML()}</div>`;
-  }
-  function expCardHTML() {
-    if (!EXPS.length) return "";
-    const cur = A.exp && EXPS.find(e => e.id === A.exp.id);
-    return `<article class="pcard" id="expCard">
-      <header class="pcard-h"><div><span class="pcard-k">Misión especial · ${esc(evById(MAIN_EV).name)}</span><h2 class="pcard-t">Experiencias presenciales</h2><div class="text-mute text-[14px]">${cur ? `Estás inscrito en <b>${cur.name}</b>. Puedes cambiarla cuando quieras.` : `Elige una actividad de arte, cocina o deporte y suma +${EXP_XP} XP.`}</div></div><span class="chip ${cur ? "chip-emerald" : ""} tabular">${svg("users")}${cur ? 1 : 0}/1</span></header>
-      ${expGridHTML(cur)}
-    </article>`;
   }
 
   function rewardsHTML(full) {
@@ -1825,72 +1758,73 @@ export function bootKnetApp() {
   }
 
   /* Tarjeta «Ranking de asistentes»: general del evento activo o solo tus conexiones (pestañas data-lbscope) */
-  function leaderboardHTML() {
-    const on = lbOn(), scope = on ? lb.scope : "event", ev = on ? evById(attEvent()) : null;
-    if (on) ["event", scope].forEach(s => { if (lbStale(s)) setTimeout(() => loadLeaderboard(s), 0); }); // el de evento lo usa la insignia Top 3
-    const bd = board(scope), me = bd.rows.find(r => r.me), rows = bd.rows.filter((r, i) => i < 5 || r.me);
-    const err = on && !bd.live ? lb.err[lbKey(attEvent(), scope)] : null;
-    const seg = on ? `<div class="me-seg lb-seg" role="tablist" aria-label="${esc(t("lb.scopeAria"))}">${[["event", "trophy", "lb.event"], ["connections", "users", "lb.conns"]].map(([k, ic, l]) =>
-      `<button type="button" role="tab" class="me-seg-b" data-lbscope="${k}" aria-selected="${scope === k}">${svg(ic)}${esc(t(l))}</button>`).join("")}</div>` : "";
-    const empty = bd.total > 1 ? ""
-      : err ? `<p class="att-empty" role="status">${esc(t("lb.err." + err))}</p>`
-      : on && !bd.live ? `<p class="att-empty" role="status">${esc(t("lb.loading"))}</p>`
-      : scope === "connections" ? `<div class="conn-empty" style="margin-top:12px">${svg("users")}<div><b>${esc(t("lb.connEmpty"))}</b><p class="text-mute text-[14px]">${esc(t("lb.connEmptySub"))}</p>${act("goto", "red:attendeesCard", esc(t("lb.connGo")), "btn btn-ghost btn-sm")}</div></div>`
-      : `<div class="conn-empty" style="margin-top:12px">${svg("trophy")}<div><b>El ranking se llena con asistentes reales</b><p class="text-mute text-[14px]">Cuando más personas de tu evento sumen XP, verás aquí tu posición. Mientras tanto, cada misión y cada conexión suma a tu nivel.</p></div></div>`;
-    return `<article class="pcard" id="lbCard">
-          <header class="pcard-h"><div><span class="pcard-k">${ev ? esc(ev.name) : "Summit 2026"}</span><h2 class="pcard-t">Ranking de asistentes</h2></div><span class="chip chip-accent">${bd.total > 1 ? `#${me.pos} de ${bd.total}` : "Solo tú por ahora"}</span></header>
-          ${seg}
-          <div class="grid gap-1" role="list">${rows.map(r => `<div class="lb-row ${r.me ? "me" : ""}" role="listitem"><span class="lb-pos tabular">#${r.pos}</span><span class="min-w-0 ${r.me ? "font-semibold" : ""}">${esc(r.n)} <span class="text-mute text-[12px] font-normal">· ${esc(t("lb.level").replace("{0}", r.lv))}</span></span><span class="mono tabular text-[13px] ${r.me ? "" : "text-mute"}">${fmt(r.x)} XP</span></div>`).join("")}</div>
-          ${empty}
-        </article>`;
-  }
 
   /* ---- Exp 02 · Quests ---- */
-  function tabQuests() {
-    const into = A.xp % 500, C = 326.7, am = activeMissions();
-    return `<div class="stack"><div class="app-grid-q">
-      <div class="stack">
-        <section class="level-hero" aria-label="Nivel actual">
-          <span class="pcard-k">Experiencia 02 · Misiones</span>
-          <div class="lvl-ring" tabindex="0" aria-describedby="lvlTip"><span class="lvl-tip" id="lvlTip" role="tooltip">${lvlMax() ? `Alcanzaste el nivel máximo: <b>${lvlName()}</b>` : `Te faltan <b>${fmt(500 - into)} XP</b> para el nivel ${lvl() + 1} · ${LEVELS[lvl()]}`}</span>
-            <svg viewBox="0 0 120 120" width="168" height="168" aria-hidden="true"><defs><linearGradient id="ringApp" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#10B981"/><stop offset=".55" stop-color="#3D6BFF"/><stop offset="1" stop-color="#BE82FF"/></linearGradient></defs><circle cx="60" cy="60" r="52" stroke="rgba(255,255,255,.07)" stroke-width="9" fill="none"/><circle cx="60" cy="60" r="52" stroke="url(#ringApp)" stroke-width="9" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - into / 500)}" transform="rotate(-90 60 60)" style="transition:stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1)"/></svg>
-            <div class="ring-c"><div class="font-display font-extrabold" style="font-size:40px;line-height:1">${lvl()}</div><div class="mono text-[11px] text-mute">NIVEL</div></div>
-          </div>
-          <div class="lvl-id">${lvlBadge(lvl(), 56)}<div class="min-w-0" style="text-align:left"><div class="font-display font-bold text-lg">${lvlName()}</div><div class="text-mute text-sm tabular">${fmt(A.xp)} XP · ${lvlMax() ? "nivel máximo" : `faltan ${fmt(500 - into)} para nivel ${lvl() + 1}`}</div></div></div>
-          <ol class="lvl-path" aria-label="Ruta de niveles">${LEVELS.map((nm, i) => { const n = i + 1, got = lvl() >= n, cur = Math.min(lvl(), LEVELS.length) === n;
-            return `<li class="${got ? "got" : ""} ${cur ? "cur" : ""}" tabindex="0">${lvlBadge(n, 40, !got)}<span>${nm}</span><span class="lvl-path-tip" role="tooltip">${got ? (cur ? "Tu nivel actual" : "Desbloqueado") : `Desde ${fmt(i * 500)} XP · te faltan ${fmt(i * 500 - A.xp)} XP`}</span></li>`; }).join("")}</ol>
-          <button type="button" class="nfc-btn" data-act="nfc">${svg("nfc")}<span><b>Simular toque NFC</b><small>Tótem del pabellón · +25 XP</small></span></button>
-        </section>
-        <article class="pcard">
-          <header class="pcard-h"><div><span class="pcard-k">Colección</span><h2 class="pcard-t">Insignias</h2></div><span class="mono text-[13px] text-mute tabular">${badgeNames().length}/${badges().length}</span></header>
-          <p class="text-mute text-[13px]" style="margin-top:-8px">Pasa el cursor o toca una insignia para ver qué te falta.</p>
-          <div class="flip-grid">${badges().map(x => `<button type="button" class="flip ${x.ok ? "is-ok" : "is-locked"}" data-act="flip" aria-label="${x.n}: ${x.ok ? "obtenida. " + x.got : "bloqueada. " + x.need}">
-            <span class="flip-in" aria-hidden="true">
-              <span class="flip-face flip-front"><span class="ico-tile" style="width:40px;height:40px;border-radius:50%;background:${x.ok ? "rgba(16,185,129,.16);color:var(--t-emerald)" : "rgba(var(--w-rgb),.06);color:var(--muted)"}">${svg(x.ok ? x.i : "lock")}</span><span class="font-semibold leading-tight">${x.n}</span><span class="text-[11px] ${x.ok ? "" : "text-mute"}" ${x.ok ? 'style="color:var(--t-emerald)"' : ""}>${x.ok ? "Obtenida" : "Bloqueada"}</span></span>
-              <span class="flip-face flip-back"><span class="mono text-[10px] uppercase tracking-[.12em]" style="color:${x.ok ? "var(--t-emerald)" : "var(--t-lilac)"}">${x.ok ? "Cómo la ganaste" : "Te falta"}</span><span class="text-[12.5px] leading-snug">${x.ok ? x.got : x.need}</span></span>
-            </span></button>`).join("")}</div>
-        </article>
-      </div>
-      <div class="stack">
-        <article class="pcard">
-          <header class="pcard-h"><div><span class="pcard-k">En vivo</span><h2 class="pcard-t">Misiones activas</h2></div><span class="chip chip-emerald tabular">${A.done.length}/${missionPool().length} completadas</span></header>
-          <div class="grid gap-3">${am.length ? am.map(m => `<div class="mission"><span class="ico-tile" style="width:40px;height:40px;background:rgba(61,107,255,.1);color:var(--t-blue)">${svg(m.icon)}</span><div class="min-w-0"><div class="font-semibold text-[14px] leading-snug">${m.title}</div><div class="text-[12px] text-mute">${m.sub} · +${m.xp} XP</div></div>${act("complete", m.id, "Completar", "btn btn-emerald btn-sm")}</div>`).join("")
-            : `<div class="dempty">${svg("trophy")} Completaste todas las misiones de la temporada. Nuevas misiones se abren en el siguiente bloque.</div>`}</div>
-          ${eventMissions().length ? `<div class="mono text-[11px] uppercase tracking-[.12em] text-mute" style="margin-top:4px">${t("org.evMissions")}</div>
-          <div class="grid gap-3" id="eventMissions">${eventMissions().map(m => { const ok = A.done.includes(m.id); return `<div class="mission ${ok ? "done" : ""}"><span class="ico-tile" style="width:40px;height:40px;background:rgba(61,107,255,.1);color:var(--t-blue)">${svg(m.icon)}</span><div class="min-w-0"><div class="font-semibold text-[14px] leading-snug">${esc(m.title)}</div><div class="text-[12px] text-mute">${esc(m.sub)} · +${m.xp} XP</div></div>${ok ? `<span class="chip chip-emerald">${svg("check")}${t("org.missionDone")}</span>` : act("complete", m.id, "Completar", "btn btn-emerald btn-sm")}</div>`; }).join("")}</div>` : ""}
-          <div class="mono text-[11px] uppercase tracking-[.12em] text-mute" style="margin-top:4px">Misiones especiales</div>
-          <div class="grid gap-3">
-            <div class="mission special ${A.avatar ? "done" : ""}"><span class="ico-tile" style="width:40px;height:40px;background:rgba(161,0,255,.16);color:var(--t-lilac)">${A.avatar ? avatarSVG(A.avatar, 40) : svg("users")}</span><div class="min-w-0"><div class="font-semibold text-[14px] leading-snug">Crea tu avatar del Summit</div><div class="text-[12px] ${A.avatar ? "" : "text-mute"}" ${A.avatar ? 'style="color:var(--t-emerald)"' : ""}>${A.avatar ? "Completada · +50 XP" : "Personalización · +50 XP"}</div></div>${act("avedit", "", A.avatar ? "Editar" : "Crear", A.avatar ? "btn btn-ghost btn-sm" : "btn btn-emerald btn-sm")}</div>
-            ${expMissionHTML()}
-          </div>
-        </article>
-        ${leaderboardHTML()}
-      </div>
-    </div>
-    ${expCardHTML()}
-    ${groupMissionsHTML()}
-    </div>`;
+  /* ---- Pestañas que ya son componentes React (src/components/app/tabs, knet-frontend#22) ----
+     El motor calcula la vista (solo datos; HTML solo para piezas que siguen siendo del motor: avatar, insignia,
+     editor de un dato) y la publica en cada renderTab(). La cuenta admin sigue con su «Mi cuenta» del motor. */
+  const REACT_TABS = ["perfil", "quests"];
+  let reactSeq = 0;
+  function isReactTab() { return REACT_TABS.includes(curTab) && !isAdminMode(); }
+  function headView(tab) {
+    const p = PERSONAS[A.ind], d = IND[A.ind], into = A.xp % 500, max = lvlMax(), [title, desc] = TAB_DESC[tab], num = (TABS.find(x => x[0] === tab) || [])[1];
+    return { avatarHTML: meAvatar(58), badgeHTML: lvlBadge(lvl(), 20), name: p.name, role: d.role, company: p.company, level: lvl(), levelName: lvlName(),
+      xp: fmt(A.xp), xpPct: max ? 100 : into / 5, hasAvatar: !!A.avatar, num, title, desc };
   }
+  function perfilView() {
+    const p = PERSONAS[A.ind], d = IND[A.ind], sc = A.scopes;
+    const row = (field, label, value, hidden) => (editField === field ? { field, label, editorHTML: kvEditor(field, label) } : { field, label, value, hidden: !!hidden });
+    const rows = [row("name", "Nombre", p.name), row("role", "Rol", d.role), row("company", "Empresa", p.company || "No indicada"),
+      row("ind", "Industria", d.label, !sc.industry), row("seniority", "Seniority", p.seniority, !sc.industry),
+      row("interests", "Intereses", p.interests.join(" · "), !sc.interests), row("location", "Ciudad", p.location || "No indicada")];
+    const auths = readLocal().filter(r => r.tipo === "aceptacion" || r.tipo === "cambio_permiso").slice(-3).reverse().map((r, i) => ({
+      key: r.hash || `${r.fechaUTC}-${i}`, icon: r.tipo === "aceptacion" ? "check" : "shield",
+      title: r.tipo === "aceptacion" ? "Aceptaste " + (r.documentos || []).map(x => x.documento.split(" ")[0] + " v" + x.version).join(" y ") : r.detalle || "",
+      meta: `${r.fechaLocal} · ${r.formulario} · ${r.almacenamiento === "servidor" ? "registrado en el servidor" : "registrado en este navegador"}` }));
+    return { head: headView("perfil"), data: { mode: profileMode(), rows },
+      perms: { scopes: PERM_SCOPES.map(([key, title, hint]) => ({ key, title, hint, checked: !!sc[key], disabled: key === "profile" })), auths } };
+  }
+  /* Vista de «Misiones» (QuestsTab.jsx). Mantiene los efectos que tenían las plantillas del motor: pedir el ranking si
+     está viejo y pasar a «en curso» las misiones grupales cuya invitación ya venció. */
+  function questsView() {
+    const into = A.xp % 500, max = lvlMax(), L = lvl();
+    const level = { lvl: L, name: lvlName(), max, xp: fmt(A.xp), toNext: fmt(500 - into), next: L + 1, nextName: LEVELS[L] || "", offset: 326.7 * (1 - into / 500), badgeHTML: lvlBadge(L, 56),
+      path: LEVELS.map((name, i) => { const n = i + 1, got = L >= n, cur = Math.min(L, LEVELS.length) === n;
+        return { n, name, got, cur, badgeHTML: lvlBadge(n, 40, !got), tip: got ? (cur ? "Tu nivel actual" : "Desbloqueado") : `Desde ${fmt(i * 500)} XP · te faltan ${fmt(i * 500 - A.xp)} XP` }; }) };
+    const bs = badges();
+    const missions = { done: A.done.length, total: missionPool().length,
+      active: activeMissions().map(m => ({ id: m.id, icon: m.icon, title: m.title, sub: m.sub, xp: m.xp })),
+      event: eventMissions().map(m => ({ id: m.id, icon: m.icon, title: m.title, sub: m.sub, xp: m.xp, done: A.done.includes(m.id) })),
+      evLabel: t("org.evMissions"), doneLabel: t("org.missionDone"),
+      avatar: { done: !!A.avatar, html: A.avatar ? avatarSVG(A.avatar, 40) : "" } };
+    const curExp = EXPS.length && A.exp ? EXPS.find(e => e.id === A.exp.id) || null : null;
+    const exp = EXPS.length ? { xp: EXP_XP, evName: evById(MAIN_EV).name, cur: curExp && { id: curExp.id, ic: curExp.ic, name: curExp.name, time: curExp.time }, joined: !!A.exp,
+      items: EXPS.map(e => ({ id: e.id, ic: e.ic, name: e.name, desc: e.desc, time: e.time, where: e.where, on: !!(curExp && curExp.id === e.id), ask: expAsk === e.id })),
+      confirm: expAsk && A.exp ? { from: (EXPS.find(e => e.id === A.exp.id) || {}).name, to: (EXPS.find(e => e.id === expAsk) || {}).name, toId: expAsk } : null } : null;
+    // Ranking de asistentes (#lbCard)
+    const on = lbOn(), scope = on ? lb.scope : "event", ev = on ? evById(attEvent()) : null;
+    if (on) ["event", scope].forEach(s => { if (lbStale(s)) setTimeout(() => loadLeaderboard(s), 0); });
+    const bd = board(scope), me = bd.rows.find(r => r.me), err = on && !bd.live ? lb.err[lbKey(attEvent(), scope)] : null;
+    const board_ = { evName: ev ? ev.name : "Summit 2026", chip: bd.total > 1 ? `#${me.pos} de ${bd.total}` : "Solo tú por ahora", seg: on, scope,
+      tabs: [["event", "trophy", t("lb.event")], ["connections", "users", t("lb.conns")]], aria: t("lb.scopeAria"),
+      rows: bd.rows.filter((r, i) => i < 5 || r.me).map(r => ({ pos: r.pos, n: r.n, lv: t("lb.level").replace("{0}", r.lv), x: fmt(r.x), me: !!r.me })),
+      empty: bd.total > 1 ? null : err ? { kind: "msg", text: t("lb.err." + err) } : on && !bd.live ? { kind: "msg", text: t("lb.loading") }
+        : scope === "connections" ? { kind: "conns", title: t("lb.connEmpty"), text: t("lb.connEmptySub"), go: t("lb.connGo") } : { kind: "solo" } };
+    // Misiones grupales (#groupCard; las acciones data-gm las atiende el motor)
+    const st = groupState(), now = Date.now();
+    let changed = false;
+    Object.values(st).forEach(x => { if (x.status === "invited" && x.due <= now) { x.status = "active"; changed = true; } });
+    if (changed) save();
+    const groups = { done: Object.values(st).filter(x => x.status === "done").length, total: GROUP_M.length, noConn: !A.connections.length,
+      items: GROUP_M.map(g => { const x = st[g.id] || {}, cands = gmCandidates(g), alt = (x.alt || 0) % Math.max(1, cands.length), c = x.with ? cands.find(k => k.n === x.with) || cands[alt] : cands[alt];
+        if (!c) return null;
+        const withName = x.with ? nm(x.with) : "";
+        return { id: g.id, ico: g.ico, sub: g.sub, xp: g.xp, title: g.title, status: x.status || null, withName, withFirst: first(withName), other: cands.length > 1, hasWith: !!x.with,
+          cand: { n: c.n, name: c.name, first: first(c.name), initials: c.initials, aff: c.aff, role: c.role, why: c.why, conn: !!c.conn, pending: !c.conn && isPending(c.n), hue: hashStr(c.n) % 360 } }; }).filter(Boolean) };
+    return { head: headView("quests"), level, badges: { got: badgeNames().length, total: bs.length, items: bs.map(x => ({ n: x.n, ok: !!x.ok, i: x.i, got: x.got, need: x.need })) },
+      missions, exp, board: board_, groups };
+  }
+  const REACT_VIEWS = { perfil: perfilView, quests: questsView };
 
   /* ---- Exp 03 · Concierge + perfil de match ---- */
   /* Mensaje del chat: avatar + burbuja (usuario a la derecha, IA a la izquierda) y, si las hay, sesiones citadas */
@@ -4475,8 +4409,8 @@ export function bootKnetApp() {
 
   /* ---- Render + routing ---- */
   const VIEWS = {
-    perfil: () => { if (isAdminMode()) return adminPerfilHTML(); const P = perfilParts(); return `<div class="app-grid-2"><div class="stack">${P.data}</div><div class="stack">${permisosHTML()}</div></div>`; },
-    quests: tabQuests,
+    perfil: () => adminPerfilHTML(), // la cuenta admin; el resto la pinta React (ProfileTab.jsx, perfilView())
+    quests: () => "", // la pinta React (QuestsTab.jsx, questsView())
     miseventos: () => isAdminMode() ? adminEventsHTML() : `<div class="me-seg" role="tablist" aria-label="Vista de Mis eventos"><button type="button" role="tab" class="me-seg-b" data-meview="mine" aria-selected="${meView === "mine"}">${svg("calendar")}Mis inscripciones y meetups</button><button type="button" role="tab" class="me-seg-b" data-meview="venue" aria-selected="${meView === "venue"}">${svg("layers")}Recinto</button><button type="button" role="tab" class="me-seg-b" data-meview="explore" aria-selected="${meView === "explore"}">${svg("map")}Explorar próximos eventos</button>${invSegHTML()}${isOrganizer() ? `<button type="button" role="tab" class="me-seg-b" id="orgTab" data-meview="creator" aria-selected="${meView === "creator"}">${svg("pen")}${t("org.tab")}</button>` : ""}</div>${meView === "creator" && isOrganizer() ? `<div class="stack">${org.html()}</div>` : meView === "explore" ? tabEventos() : meView === "invites" ? `<div class="stack">${invitesHTML()}</div>` : meView === "venue" ? `${myEvIds().length ? evDayBar("main") : ""}${venueHTML()}` : tabMisEventos()}`,
     agenda: () => `<div class="stack">${agendaHTML()}</div>`,
     concierge: tabConcierge,
@@ -4536,7 +4470,8 @@ export function bootKnetApp() {
   panel.addEventListener("click", (e) => { const b = e.target.closest("[data-meview]"); if (b && meView !== b.dataset.meview) { meView = b.dataset.meview; if (meView === "creator") org.open(); renderTab(true); const nb = panel.querySelector(`[data-meview="${meView}"]`); if (nb) nb.focus({ preventScroll: true }); } });
   function renderTab(animate) {
     cancelAnimationFrame(graphRaf); adminRoute();
-    panel.innerHTML = `<div class="${animate ? "reveal-in" : ""}">${tabHead(curTab)}${VIEWS[curTab]()}</div>`;
+    if (isReactTab()) { engineHost.innerHTML = ""; publishView({ tab: curTab, seq: animate ? ++reactSeq : reactSeq, animate: !!animate, ...REACT_VIEWS[curTab]() }); }
+    else { publishView(null); engineHost.innerHTML = `<div class="${animate ? "reveal-in" : ""}">${tabHead(curTab)}${VIEWS[curTab]()}</div>`; }
     const log = $("#chatLog"); if (log) log.scrollTop = log.scrollHeight;
     if ($("#netGraph")) startGraph();
     if ($("#venueCanvas")) startVenue(); else if (vnStopFn) vnStopFn();

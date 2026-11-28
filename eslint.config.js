@@ -16,6 +16,8 @@ export default [
       ...react.configs["jsx-runtime"].rules,
       ...reactHooks.configs.recommended.rules,
       "react/no-unknown-property": "off",
+      // React 19 ya no comprueba propTypes y el proyecto no los usa: las props de los componentes se documentan en su comentario
+      "react/prop-types": "off",
     },
   },
   {
