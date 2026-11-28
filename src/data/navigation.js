@@ -385,6 +385,10 @@ const PH_ES = {
   "ph.camDenied": "No diste permiso para usar la cámara. Puedes subir una foto en su lugar.", "ph.camError": "No pudimos abrir la cámara. Puedes subir una foto en su lugar.",
   "ph.errType": "Ese archivo no es una imagen. Elige una foto JPEG, PNG o WebP.", "ph.errSize": "La imagen pesa demasiado (máximo 25 MB).",
   "ph.errBig": "No pudimos comprimir la foto lo suficiente. Prueba con otra.", "ph.errDecode": "No pudimos leer esa imagen. Prueba con otra foto.",
+  "ph.confirmTitle": "¿Seguro que quieres usar tu avatar?",
+  "ph.confirmBody": "Se quitará tu foto de perfil y te verán con tu avatar. Puedes volver a subir una foto cuando quieras.",
+  "ph.confirmBodyNew": "Cuando guardes tu avatar se quitará tu foto de perfil. Puedes volver a subir una foto cuando quieras.",
+  "ph.confirmYes": "Sí, usar mi avatar", "ph.confirmNo": "No, conservar mi foto",
 };
 const PH_EN = {
   "ph.alt": "Would you rather show your photo?", "ph.open": "Use a photo",
@@ -401,6 +405,10 @@ const PH_EN = {
   "ph.camDenied": "You didn’t allow camera access. You can upload a photo instead.", "ph.camError": "We couldn’t open the camera. You can upload a photo instead.",
   "ph.errType": "That file isn’t an image. Choose a JPEG, PNG or WebP photo.", "ph.errSize": "The image is too large (25 MB max).",
   "ph.errBig": "We couldn’t compress the photo enough. Try another one.", "ph.errDecode": "We couldn’t read that image. Try another photo.",
+  "ph.confirmTitle": "Are you sure you want to use your avatar?",
+  "ph.confirmBody": "Your profile photo will be removed and people will see your avatar. You can upload a photo again anytime.",
+  "ph.confirmBodyNew": "Your profile photo will be removed when you save your avatar. You can upload a photo again anytime.",
+  "ph.confirmYes": "Yes, use my avatar", "ph.confirmNo": "No, keep my photo",
 };
 Object.assign(I18N.es, PH_ES);
 Object.assign(I18N.en, PH_EN);

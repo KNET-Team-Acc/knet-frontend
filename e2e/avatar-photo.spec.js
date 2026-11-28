@@ -126,7 +126,7 @@ test("un archivo que no es imagen muestra el error y no sube nada", async ({ pag
   expect(api.photos).toHaveLength(0);
 });
 
-test("con foto se puede volver al avatar: «Usar mi avatar» o guardar uno nuevo quitan la foto", async ({ page }) => {
+test("con foto se puede volver al avatar: «Usar mi avatar» pregunta antes de quitar la foto", async ({ page }) => {
   const api = await installMockApi(page);
   await seedSession(page, { extra: { avatar: { ...AVATAR } } });
   await page.goto("/#perfil");
@@ -139,7 +139,16 @@ test("con foto se puede volver al avatar: «Usar mi avatar» o guardar uno nuevo
   await page.locator("#m-avatar [data-phsave]").click();
   await expect.poll(() => api.photos.length).toBe(1);
   await page.locator("#appPanel [data-avedit]:visible").first().click();
+  // Primero pregunta: «No» conserva la foto
   await page.locator("#m-avatar [data-phavatar]").click();
+  await expect(page.locator("#phConfirmT")).toBeFocused();
+  await page.locator("#m-avatar [data-phavno]").click();
+  await expect(page.locator("#phConfirmT")).toHaveCount(0);
+  expect(api.log.some((r) => r.method === "DELETE" && r.path === "/api/me/photo")).toBe(false);
+  await expect(page.locator("#userChip img.me-photo")).toHaveCount(1);
+  // «Sí» la quita
+  await page.locator("#m-avatar [data-phavatar]").click();
+  await page.locator("#m-avatar [data-phavyes]").click();
   await expect.poll(() => api.log.filter((r) => r.method === "DELETE" && r.path === "/api/me/photo").length).toBe(1);
   await expect(page.locator("#m-avatar [data-avsave]")).toBeVisible();
   await expect(page.locator("#userChip img.me-photo")).toHaveCount(0);
@@ -160,6 +169,7 @@ test("sin avatar: con foto, crear un avatar lo deja en lugar de la foto", async 
   await expect.poll(() => api.photos.length).toBe(1);
   await page.locator("#appPanel [data-avedit]:visible").first().click();
   await page.locator("#m-avatar [data-phavatar]").click();
+  await page.locator("#m-avatar [data-phavyes]").click();
   expect(api.log.some((r) => r.method === "DELETE" && r.path === "/api/me/photo")).toBe(false); // aún no hay avatar al que volver
   await page.locator('[data-avgender="neutro"]').click();
   await page.locator("[data-avsave]").click();

@@ -2802,12 +2802,16 @@ export function bootKnetApp() {
       <div class="ph-step">
         <div class="av-preview"><div class="av-halo ph-face">${face}</div><div class="font-display font-bold text-lg" style="margin-top:12px">${esc(p.name)}</div></div>
         <div class="ph-side">
-          <div class="ph-acts">${acts}</div>
+          ${phView === "confirm" ? `<div class="ph-confirm" role="group" aria-labelledby="phConfirmT">
+            <h4 id="phConfirmT" class="font-display font-bold text-lg" tabindex="-1">${esc(t("ph.confirmTitle"))}</h4>
+            <p class="text-[14px] text-mute">${esc(t(A.avatar ? "ph.confirmBody" : "ph.confirmBodyNew"))}</p>
+            <div class="ph-acts"><button type="button" class="btn btn-primary btn-sm" data-phavyes>${svg("check")}${esc(t("ph.confirmYes"))}</button><button type="button" class="btn btn-ghost btn-sm" data-phavno>${esc(t("ph.confirmNo"))}</button></div>
+          </div>` : `<div class="ph-acts">${acts}</div>
           <p id="phMsg" class="ph-msg text-[13px] text-mute" role="status">${esc(t(phDraft ? "ph.ready" : "ph.note"))}</p>
-          ${local ? `<p class="text-[12.5px] text-mute">${esc(t("ph.localNote"))}</p>` : ""}
+          ${local ? `<p class="text-[12.5px] text-mute">${esc(t("ph.localNote"))}</p>` : ""}`}
         </div>
       </div>
-      <div class="av-foot"><button type="button" class="btn btn-ghost btn-sm" data-phavatar>${svg("arrow")}${esc(t(A.avatar ? "ph.useAvatar" : "ph.makeAvatar"))}</button>${phDraft ? `<button type="button" class="btn btn-primary" data-phsave>${svg("check")}${esc(t("ph.save"))}</button>` : ""}</div>`;
+      <div class="av-foot">${phView === "confirm" ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-phavatar>${svg("arrow")}${esc(t(A.avatar ? "ph.useAvatar" : "ph.makeAvatar"))}</button>`}${phDraft && phView !== "confirm" ? `<button type="button" class="btn btn-primary" data-phsave>${svg("check")}${esc(t("ph.save"))}</button>` : ""}</div>`;
     if (phView === "cam" && phCam) { const v = $("#phVideo"); v.srcObject = phCam; v.play().catch(() => {}); }
   }
   async function startPhotoCam() {
@@ -2840,9 +2844,16 @@ export function bootKnetApp() {
     }
     // «Usar mi avatar»: con avatar, la foto se quita ya (la foto siempre se ve por encima del avatar); sin avatar,
     // se quita al guardar el que cree (data-avsave)
+    // Con una foto guardada, primero se pregunta (vista «confirm» del paso)
     if (e.target.closest("[data-phavatar]")) {
       stopPhotoCam(); phDraft = null;
-      if (A.avatar && myPhoto()) { dropPhoto(); toast(`<b>${esc(t("ph.removed"))}</b>`, "users"); }
+      if (myPhoto()) { phView = "confirm"; renderPhotoStep(); const h = $("#phConfirmT"); if (h) h.focus(); return; }
+      avStep = A.avatar ? 2 : 1; avDraft = A.avatar ? { ...A.avatar } : null; renderAvatarModal(); return;
+    }
+    if (e.target.closest("[data-phavno]")) { phView = null; renderPhotoStep(); const b = $("[data-phavatar]"); if (b) b.focus(); return; }
+    if (e.target.closest("[data-phavyes]")) {
+      phView = null;
+      if (A.avatar) { dropPhoto(); toast(`<b>${esc(t("ph.removed"))}</b>`, "users"); }
       avStep = A.avatar ? 2 : 1; avDraft = A.avatar ? { ...A.avatar } : null; renderAvatarModal(); return;
     }
     if (e.target.closest("[data-phsave]") && phDraft) {
