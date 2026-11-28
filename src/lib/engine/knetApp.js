@@ -2684,7 +2684,7 @@ export function bootKnetApp() {
   
   
   
-  AV_HAIR.neutro = AV_HAIR.mujer.concat(AV_HAIR.hombre);
+  AV_HAIR.neutro = [...new Map(AV_HAIR.mujer.concat(AV_HAIR.hombre).map(h => [h[0], h])).values()]; // sin repetir los comunes (crespo)
   
   /* Recompensas exclusivas: peinados y accesorios que se desbloquean con XP */
   
@@ -2697,9 +2697,12 @@ export function bootKnetApp() {
     const id = "avg" + (avN++), sk = AV_SKIN[av.skin], hc = AV_HAIRC[av.hairColor][0], oc = AV_OUT[av.outfit][0];
     const fringe = `<path d="M37 52 Q37 28 60 28 Q83 28 83 52 Q76 40 64 39 Q54 44 44 42 Q39 46 37 52Z" fill="${hc}"/>`;
     const braid = (x) => [62, 71, 80, 89, 98].map(y => `<ellipse cx="${x}" cy="${y}" rx="5.2" ry="5.6" fill="${hc}" stroke="rgba(0,0,0,.18)" stroke-width="1"/>`).join("");
+    // Rizos del cabello crespo: bucles con un trazo oscuro que marca la textura
+    const curls = (pts, r) => pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${hc}" stroke="rgba(0,0,0,.16)" stroke-width="1"/>`).join("");
     const back = { largo: `<path d="M35 52 Q34 24 60 24 Q86 24 85 52 L88 94 Q60 101 32 94 Z" fill="${hc}"/>`, bob: `<path d="M35 52 Q34 24 60 24 Q86 24 85 52 L85 74 Q60 80 35 74 Z" fill="${hc}"/>`,
       afro: `<circle cx="60" cy="42" r="29" fill="${hc}"/><circle cx="35" cy="54" r="13" fill="${hc}"/><circle cx="85" cy="54" r="13" fill="${hc}"/><circle cx="44" cy="25" r="11" fill="${hc}"/><circle cx="76" cy="25" r="11" fill="${hc}"/>`,
-      trenzas: braid(35) + braid(85) }[av.hair] || "";
+      trenzas: braid(35) + braid(85),
+      crespo: curls([[42, 31], [51, 26], [60, 24], [69, 26], [78, 31], [36, 40], [84, 40], [33, 50], [87, 50], [33, 61], [87, 61], [36, 71], [84, 71]], 9) }[av.hair] || "";
     const top = {
       largo: fringe, bob: fringe, coleta: `<circle cx="60" cy="26" r="10" fill="${hc}"/>` + fringe,
       corto: `<path d="M37 50 Q36 28 60 28 Q84 28 83 50 Q80 40 72 38 Q60 34 48 38 Q40 41 37 50Z" fill="${hc}"/>`,
@@ -2707,7 +2710,8 @@ export function bootKnetApp() {
       rapado: `<path d="M38 46 Q40 30 60 30 Q80 30 82 46 Q72 37 60 37 Q48 37 38 46Z" fill="${hc}" opacity=".85"/>`,
       afro: `<path d="M38 50 Q36 32 60 31 Q84 32 82 50 Q74 41 60 41 Q46 41 38 50Z" fill="${hc}"/>`,
       cresta: `<defs><linearGradient id="${id}n" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3D6BFF"/><stop offset="1" stop-color="#A100FF"/></linearGradient></defs><path d="M38 46 Q40 30 60 30 Q80 30 82 46 Q72 37 60 37 Q48 37 38 46Z" fill="${hc}" opacity=".55"/><path d="M53 42 Q50 22 55 12 Q60 20 62 10 Q66 20 69 14 Q71 26 67 42 Q60 38 53 42Z" fill="url(#${id}n)" stroke="rgba(255,255,255,.35)" stroke-width="1"/>`,
-      trenzas: `<path d="M37 54 Q36 28 60 28 Q84 28 83 54 Q76 38 61 36 L60 30 L59 36 Q44 38 37 54Z" fill="${hc}"/>`
+      trenzas: `<path d="M37 54 Q36 28 60 28 Q84 28 83 54 Q76 38 61 36 L60 30 L59 36 Q44 38 37 54Z" fill="${hc}"/>`,
+      crespo: `<path d="M38 50 Q36 30 60 30 Q84 30 82 50 Q74 42 60 42 Q46 42 38 50Z" fill="${hc}"/>` + curls([[40, 46], [44, 38], [51, 33], [60, 31], [69, 33], [76, 38], [80, 46]], 5.6)
     }[av.hair] || fringe;
     const beard = av.beard ? `<path d="M40 56 Q42 79 60 81 Q78 79 80 56 Q76 70 68 68 Q60 72 52 68 Q44 70 40 56Z" fill="${hc}"/>` : "";
     const acc = {
