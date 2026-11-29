@@ -1522,44 +1522,19 @@ export function bootKnetApp() {
       </li>`; }).join("")}</ul>${expConfirmHTML()}</div>`;
   }
 
-  function rewardsHTML(full) {
-    const me = PERSONAS[A.ind];
-    const face = (f) => `<span class="rw-av av-frame frame-${f.id}">${myFace(64)}</span>`;
-    return `<article class="pcard" id="rewardsCard">
-      <header class="pcard-h"><div><span class="pcard-k">Recompensas desbloqueables</span><h2 class="pcard-t">Marcos y estilos exclusivos para tu avatar</h2></div><span class="chip chip-accent tabular">${svg("trophy")}${(A.frames || []).length + (A.items || []).length}/${FRAMES.length + AV_XHAIR.length + AV_XACC.length} reclamados</span></header>
-      <p class="text-mute text-[14px]" style="margin-top:-6px">Acumula XP para reclamar marcos, peinados y accesorios que cambian tu avatar en todo KNET. Reclamar no gasta tu XP.</p>
-      <div class="rw-grid">${FRAMES.map(f => { const got = (A.frames || []).includes(f.id), can = A.xp >= f.xp, on = A.frame === f.id && got, pct = Math.min(100, Math.round(A.xp / f.xp * 100));
-        return `<div class="rw ${got ? "got" : can ? "ready" : "locked"} ${on ? "on" : ""}" tabindex="0" aria-label="${f.name}: ${got ? "reclamado" : can ? "listo para reclamar" : `te faltan ${f.xp - A.xp} XP`}">
-          ${face(f)}
-          <div class="rw-name">${f.name}</div>
-          <div class="rw-meta">${got ? (on ? "Equipado" : "Reclamado") : can ? "¡Listo para reclamar!" : `${fmt(f.xp)} XP`}</div>
-          ${got ? "" : `<div class="xpbar" style="height:6px;width:100%"><span style="width:${pct}%"></span></div>`}
-          <div class="rw-tip" role="tooltip">${got ? f.desc : can ? `Ya tienes ${fmt(A.xp)} XP. ${f.desc}` : `Te faltan <b>${fmt(f.xp - A.xp)} XP</b>. Completa misiones, inscríbete en eventos o conecta por QR.`}</div>
-          ${got ? (on ? act("frameoff", f.id, "Quitar", "btn btn-ghost btn-sm") : act("frameon", f.id, "Equipar", "btn btn-primary btn-sm")) : can ? act("frameclaim", f.id, `${svg("star")}Reclamar`, "btn btn-emerald btn-sm") : `<button type="button" class="btn btn-ghost btn-sm" disabled>${svg("lock")}Bloqueado</button>`}
-        </div>`; }).join("")}</div>
-      ${full || rwMore ? rewardsMoreHTML() : ""}
-      ${full ? "" : `<button type="button" class="rw-more" data-act="rwmore" aria-expanded="${rwMore}" aria-controls="rwMore">${rwMore ? "Ver menos" : "Ver más recompensas"}<span class="rw-more-ic">${svg("chev")}</span></button>`}
-    </article>`;
-  }
-  let rwMore = false;
-  function rewardsMoreHTML() {
-    const base = A.avatar || avDefault("neutro");
-    const card = (kind, [id, name, xp, desc]) => {
-      const got = ownsItem(id), can = A.xp >= xp, key = kind === "hair" ? "hair" : "acc", on = got && A.avatar && A.avatar[key] === id, pct = Math.min(100, Math.round(A.xp / xp * 100));
-      const prev = { ...base, [key]: id }; if (kind === "hair") prev.beard = false;
-      return `<div class="rw ${got ? "got" : can ? "ready" : "locked"} ${on ? "on" : ""}" tabindex="0" aria-label="${name}: ${got ? "reclamado" : can ? "listo para reclamar" : `te faltan ${xp - A.xp} XP`}">
-        <span class="rw-av rw-item">${avatarSVG(prev, 64)}</span>
-        <div class="rw-name">${name}</div>
-        <div class="rw-meta">${got ? (on ? "Equipado" : "Reclamado") : can ? "¡Listo para reclamar!" : `${fmt(xp)} XP`}</div>
-        ${got ? "" : `<div class="xpbar" style="height:6px;width:100%"><span style="width:${pct}%"></span></div>`}
-        <div class="rw-tip" role="tooltip">${got ? desc : can ? `Ya tienes ${fmt(A.xp)} XP. ${desc}` : `Te faltan <b>${fmt(xp - A.xp)} XP</b>. ${desc}`}</div>
-        ${got ? (on ? act("itemoff", id, "Quitar", "btn btn-ghost btn-sm") : act("itemon", id, "Usar", "btn btn-primary btn-sm")) : can ? act("itemclaim", id, `${svg("star")}Reclamar`, "btn btn-emerald btn-sm") : `<button type="button" class="btn btn-ghost btn-sm" disabled>${svg("lock")}Bloqueado</button>`}
-      </div>`; };
-    return `<div class="rw-extra" id="rwMore">
-      <div><div class="rw-sec">${svg("spark")}Peinados exclusivos</div><div class="rw-grid">${AV_XHAIR.map(h => card("hair", h)).join("")}</div></div>
-      <div><div class="rw-sec">${svg("star")}Accesorios exclusivos</div><div class="rw-grid">${AV_XACC.map(x => card("acc", x)).join("")}</div></div>
-      <p class="text-[12.5px] text-mute">Lo que reclames también aparece en el editor de tu avatar, marcado con ★. ${A.avatar ? "" : "Crea tu avatar para poder usarlo."}</p>
-    </div>`;
+  /* Vista de «Recompensas» (RewardsTab.jsx): marcos y estilos del avatar. Las acciones (frameclaim/frameon/frameoff,
+     itemclaim/itemon/itemoff) las sigue atendiendo el motor por data-act. art = HTML del avatar que pinta el motor. */
+  function rewardsView() {
+    const xp = A.xp, base = A.avatar || avDefault("neutro");
+    const reward = (kind, id, name, desc, need, got, on, artHTML) => ({ kind, id, name, desc, got, on, can: xp >= need, need: fmt(need), missing: fmt(Math.max(0, need - xp)),
+      missingRaw: need - xp, pct: Math.min(100, Math.round(xp / need * 100)), artHTML });
+    const frames = FRAMES.map(f => { const got = (A.frames || []).includes(f.id);
+      return reward("frame", f.id, f.name, f.desc, f.xp, got, got && A.frame === f.id, myFace(64)); });
+    const item = (kind, [id, name, need, desc]) => { const key = kind === "hair" ? "hair" : "acc", got = ownsItem(id), prev = { ...base, [key]: id };
+      if (kind === "hair") prev.beard = false;
+      return reward(kind, id, name, desc, need, got, !!(got && A.avatar && A.avatar[key] === id), avatarSVG(prev, 64)); };
+    return { head: headView("recompensas"), xp: fmt(xp), claimed: (A.frames || []).length + (A.items || []).length, total: FRAMES.length + AV_XHAIR.length + AV_XACC.length,
+      frames, hair: AV_XHAIR.map(h => item("hair", h)), acc: AV_XACC.map(x => item("acc", x)), hasAvatar: !!A.avatar };
   }
 
   /* Tarjeta «Ranking de asistentes»: general del evento activo o solo tus conexiones (pestañas data-lbscope) */
@@ -1568,7 +1543,7 @@ export function bootKnetApp() {
   /* ---- Pestañas que ya son componentes React (src/components/app/tabs, knet-frontend#22) ----
      El motor calcula la vista (solo datos; HTML solo para piezas que siguen siendo del motor: avatar, insignia,
      editor de un dato) y la publica en cada renderTab(). La cuenta admin sigue con su «Mi cuenta» del motor. */
-  const REACT_TABS = ["perfil", "quests"];
+  const REACT_TABS = ["perfil", "quests", "recompensas", "concierge"]; // knet-frontend#54: las demás, una a una
   let reactSeq = 0;
   function isReactTab() { return REACT_TABS.includes(curTab) && !isAdminMode(); }
   function headView(tab) {
@@ -1629,19 +1604,13 @@ export function bootKnetApp() {
     return { head: headView("quests"), level, badges: { got: badgeNames().length, total: bs.length, items: bs.map(x => ({ n: x.n, ok: !!x.ok, i: x.i, got: x.got, need: x.need })) },
       missions, exp, board: board_, groups };
   }
-  const REACT_VIEWS = { perfil: perfilView, quests: questsView };
+  const REACT_VIEWS = { perfil: perfilView, quests: questsView, recompensas: rewardsView, concierge: conciergeView };
 
   /* ---- Exp 03 · Concierge + perfil de match ---- */
   /* Mensaje del chat: avatar + burbuja (usuario a la derecha, IA a la izquierda) y, si las hay, sesiones citadas */
   const SES_CODE = /^[a-z0-9]{1,24}:\d{1,2}:\d{1,2}$/;
-  function citesHTML(src) {
-    const list = (src || []).filter(s => s && SES_CODE.test(s.code) && sessionById(s.code)); if (!list.length) return "";
-    return `<div class="cites"><span class="cites-k">${esc(t("ai.cited"))}</span><ul>${list.map(s => { const x = sessionById(s.code);
-      return `<li><button type="button" class="cite-row" data-act="agses" data-v="${esc(x.id)}"><span class="mono tabular">${esc(x.tm)}</span><span class="min-w-0"><b>${esc(x.ttl)}</b><small>${esc(x.room)} · ${esc(t("ai.toAgenda"))}</small></span>${svg("arrow")}</button></li>`; }).join("")}</ul></div>`;
-  }
-  const bubble = (m) => { const me = m.who === "me";
-    return `<div class="msg ${me ? "msg-me" : "msg-ai"}"><span class="msg-av" aria-hidden="true">${me ? esc(initialsOf((PERSONAS[A.ind] && PERSONAS[A.ind].name) || "")) : svg("bot")}</span><div class="bubble ${me ? "me" : "ai"}"><span class="sr-only">${esc(t(me ? "ai.you" : "ai.bot"))}: </span>${m.html}${me ? "" : citesHTML(m.src)}</div></div>`; };
-  const typingHTML = () => `<div class="msg msg-ai" id="typing"><span class="msg-av" aria-hidden="true">${svg("bot")}</span><div class="bubble ai typing" role="status"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span class="sr-only">${esc(t("ai.typing"))}</span></div></div>`;
+  /* Sesiones citadas por una respuesta (solo códigos válidos de sesiones conocidas) */
+  const citeList = (src) => (src || []).filter(s => s && SES_CODE.test(s.code) && sessionById(s.code)).map(s => { const x = sessionById(s.code); return { id: x.id, tm: x.tm, ttl: x.ttl, room: x.room }; });
   /* Sugerencias según el evento activo y su agenda. v = pregunta en español (la entiende reply(), el Concierge
      local); l = la misma pregunta en el idioma activo (es la que se ve y la que recibe la IA del servidor) */
   function conciergePills() {
@@ -1659,17 +1628,13 @@ export function bootKnetApp() {
     PILLS.filter(q => !(next && /pr[oó]xima sesi/i.test(q))).forEach(q => add(q));
     return out.slice(0, 5);
   }
-  const pillsHTML = () => conciergePills().map(p => `<button type="button" class="pill-btn" data-act="ask" data-v="${esc(p.v)}" ${p.l !== p.v ? `data-l="${esc(p.l)}"` : ""}>${esc(p.l)}</button>`).join("");
-  function tabConcierge() {
-    return `<div class="stack concierge-solo">
-      <article class="pcard concierge-card">
-        <header class="pcard-h"><div><span class="pcard-k">Experiencia 05 · AI Concierge</span><h2 class="pcard-t">Tu asistente del Summit</h2></div><span class="chip chip-accent">${svg("bot")}RAG · 148 sesiones</span></header>
-        <div class="chat-log" id="chatLog" aria-live="polite" aria-label="${esc(t("ai.log"))}">${A.chat.map(bubble).join("")}</div>
-        <div class="chat-pills" id="chatPills" role="group" aria-label="${esc(t("ai.sugAria"))}">${pillsHTML()}</div>
-        <form id="chatForm" class="chat-form" autocomplete="off"><label for="chatIn" class="sr-only">Pregunta al Concierge</label><input id="chatIn" class="select" placeholder="Pregunta por tu agenda, matches, misiones…" maxlength="500" enterkeyhint="send"><button class="btn btn-primary btn-sm" type="submit">${svg("arrow")}<span>Enviar</span></button></form>
-        <p class="text-[12px] text-mute" style="margin-top:-8px">No compartas datos sensibles (salud, creencias, datos financieros) en el chat.</p>
-      </article>
-    </div>`;
+  /* Vista del «AI Concierge» (ConciergeTab.jsx). html de cada mensaje = HTML que arma el motor (texto escapado, enlaces a
+     sesiones y botones data-act del Concierge local). typing/busy mientras responde: sin envíos dobles. */
+  function conciergeView() {
+    return { head: headView("concierge"), typing: asking, myInitials: initialsOf((PERSONAS[A.ind] && PERSONAS[A.ind].name) || ""),
+      messages: A.chat.map(m => (m.who === "me" ? { me: true, html: m.html, cites: [] } : { me: false, html: m.html, cites: citeList(m.src) })),
+      pills: conciergePills(),
+      text: { log: t("ai.log"), sugAria: t("ai.sugAria"), you: t("ai.you"), bot: t("ai.bot"), typing: t("ai.typing"), cited: t("ai.cited"), toAgenda: t("ai.toAgenda") } };
   }
   function personHTML(n, state) {
     const d = IND[A.ind], p = PERSONAS[A.ind], m = matchOf(n), info = MATCH_INFO[n] || { int: [], likes: [], goal: "" }, idx = d.matches.indexOf(m), sc = m[3];
@@ -2170,26 +2135,20 @@ export function bootKnetApp() {
   }
   let asking = false;
   /* q = pregunta en español (la usa el Concierge local); shown = la misma en el idioma activo (se ve y va a la IA) */
+  /* Repinta el chat (publica la vista del Concierge) si la pestaña está abierta */
+  function renderChat() { if (inApp && curTab === "concierge") renderTab(false); }
   async function ask(q, shown) {
-    q = String(q).trim(); shown = String(shown || q).trim(); const log = $("#chatLog"); if (!q || asking || !log) return; asking = true;
+    q = String(q).trim(); shown = String(shown || q).trim(); if (!q || asking || !inApp || curTab !== "concierge") return;
     const inForm = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest("#chatForm"));
     const mine = { who: "me", html: esc(shown), at: Date.now() };
-    A.chat.push(mine);
-    log.insertAdjacentHTML("beforeend", bubble(mine));
-    log.insertAdjacentHTML("beforeend", typingHTML());
-    log.setAttribute("aria-busy", "true"); log.scrollTop = log.scrollHeight;
-    setBusy("#chatForm input, #chatForm button, #chatPills button", true); // sin envíos dobles mientras responde
+    asking = true; A.chat.push(mine); renderChat(); // pregunta + «escribiendo…», con el formulario bloqueado
     let ans = await aiConcierge(shown);
     if (ans === null) { await sleep(650); const html = reply(q), src = citedSessions(plainText(html), null, myEvIds().length ? getSel("main") : null); ans = { html: linkCites(html, src), src }; }
-    setBusy("#chatForm input, #chatForm button, #chatPills button", false);
     const msg = { who: "ai", html: ans.html, at: Date.now(), ...(ans.src && ans.src.length ? { src: ans.src } : {}) };
     // La IA del servidor guardó la pregunta y la respuesta en el historial de la cuenta: sid = su id allí
     if (ans.ids && ans.ids.user && ans.ids.assistant) { mine.sid = ans.ids.user; msg.sid = ans.ids.assistant; }
     A.chat.push(msg); if (A.chat.length > 40) A.chat = A.chat.slice(-40); save();
-    const ty = $("#typing"); if (ty) ty.outerHTML = bubble(msg);
-    const l2 = $("#chatLog"); if (l2) { l2.removeAttribute("aria-busy"); l2.scrollTop = l2.scrollHeight; }
-    const pills = $("#chatPills"); if (pills) pills.innerHTML = pillsHTML();
-    asking = false;
+    asking = false; renderChat(); // respuesta, sugerencias nuevas y formulario libre
     if (inForm) { const i = $("#chatIn"); if (i) i.focus(); }
   }
 
@@ -4221,11 +4180,11 @@ export function bootKnetApp() {
   const VIEWS = {
     perfil: () => adminPerfilHTML(), // la cuenta admin; el resto la pinta React (ProfileTab.jsx, perfilView())
     quests: () => "", // la pinta React (QuestsTab.jsx, questsView())
+    recompensas: () => "", // la pinta React (RewardsTab.jsx, rewardsView())
+    concierge: () => "", // la pinta React (ConciergeTab.jsx, conciergeView())
     miseventos: () => isAdminMode() ? adminEventsHTML() : `<div class="me-seg" role="tablist" aria-label="Vista de Mis eventos"><button type="button" role="tab" class="me-seg-b" data-meview="mine" aria-selected="${meView === "mine"}">${svg("calendar")}Mis inscripciones y meetups</button><button type="button" role="tab" class="me-seg-b" data-meview="venue" aria-selected="${meView === "venue"}">${svg("layers")}Recinto</button><button type="button" role="tab" class="me-seg-b" data-meview="explore" aria-selected="${meView === "explore"}">${svg("map")}Explorar próximos eventos</button>${invSegHTML()}${isOrganizer() ? `<button type="button" role="tab" class="me-seg-b" id="orgTab" data-meview="creator" aria-selected="${meView === "creator"}">${svg("pen")}${t("org.tab")}</button>` : ""}</div>${meView === "creator" && isOrganizer() ? `<div class="stack">${org.html()}</div>` : meView === "explore" ? tabEventos() : meView === "invites" ? `<div class="stack">${invitesHTML()}</div>` : meView === "venue" ? `${myEvIds().length ? evDayBar("main") : ""}${venueHTML()}` : tabMisEventos()}`,
     agenda: () => `<div class="stack">${agendaHTML()}</div>`,
-    concierge: tabConcierge,
     red: () => { const P = perfilParts(); return `<div class="stack red-view"><div class="red-grid"><div class="stack">${P.net}${redChipsHTML()}</div><div class="stack">${redCredHTML()}${connsInlineHTML()}</div></div>${redMatchesHTML()}${attendeesHTML()}</div>`; },
-    recompensas: () => `<div class="stack">${rewardsHTML(true)}</div>`,
     resumen: tabDossier
   };
   let meView = "mine";
@@ -5368,7 +5327,6 @@ export function bootKnetApp() {
       const mut = () => { A.exp = { id: e.id, at: Date.now() }; notify("event", `Te inscribiste en ${e.name}`, `${e.time} · ${e.where}`); scheduleSoon("exp", se, 30000); };
       if (isFirst) award(mut, EXP_XP, `Misión especial · ${e.name}`, "calendar"); else { mut(); save(); toast(`<b>${expDone ? "Te inscribiste en" : "Cambiaste a"} ${e.name}</b><div class="text-[13px] text-mute">${e.time} · ${e.where}</div>`, "calendar"); refresh(); }
       return; }
-    if (a === "rwmore") { rwMore = !rwMore; refresh(); const t = $(rwMore ? "#rwMore" : "#rewardsCard"); if (t) { scrollToEl(t); if (rwMore) flash(t); } return; }
     if (a === "itemclaim") { const it = AV_XHAIR.concat(AV_XACC).find(x => x[0] === v); if (!it || A.xp < it[2] || ownsItem(v)) return; A.items = (A.items || []).concat(v); save(); apiRun({ t: "reward", id: "item:" + v, kind: "item", rid: v }); toast(`<b>¡Recompensa reclamada!</b><div class="text-[13px] text-mute">${it[1]} ya está disponible para tu avatar.</div>`, "trophy"); refresh(); return; }
     if (a === "itemon") { if (!ownsItem(v)) return; if (!A.avatar) { toast("<b>Primero crea tu avatar</b><div class='text-[13px] text-mute'>Luego podrás usar tus recompensas.</div>", "users"); openAvatar(); return; } const isHair = AV_XHAIR.some(h => h[0] === v); A.avatar = { ...A.avatar, [isHair ? "hair" : "acc"]: v }; save(); apiPatchProfile(["avatar"]); toast(`<b>${(AV_XHAIR.concat(AV_XACC).find(x => x[0] === v) || [])[1]} equipado</b>`, "star"); refresh(); return; }
     if (a === "itemoff") { if (!A.avatar) return; const isHair = AV_XHAIR.some(h => h[0] === v); A.avatar = { ...A.avatar, [isHair ? "hair" : "acc"]: isHair ? AV_HAIR[A.avatar.gender][0][0] : "ninguno" }; save(); apiPatchProfile(["avatar"]); refresh(); return; }
