@@ -1543,7 +1543,7 @@ export function bootKnetApp() {
   /* ---- Pestañas que ya son componentes React (src/components/app/tabs, knet-frontend#22) ----
      El motor calcula la vista (solo datos; HTML solo para piezas que siguen siendo del motor: avatar, insignia,
      editor de un dato) y la publica en cada renderTab(). La cuenta admin sigue con su «Mi cuenta» del motor. */
-  const REACT_TABS = ["perfil", "quests", "recompensas", "concierge"]; // knet-frontend#54: las demás, una a una
+  const REACT_TABS = ["perfil", "quests", "recompensas", "concierge", "agenda", "resumen"]; // knet-frontend#54: las demás, una a una
   let reactSeq = 0;
   function isReactTab() { return REACT_TABS.includes(curTab) && !isAdminMode(); }
   function headView(tab) {
@@ -1604,7 +1604,7 @@ export function bootKnetApp() {
     return { head: headView("quests"), level, badges: { got: badgeNames().length, total: bs.length, items: bs.map(x => ({ n: x.n, ok: !!x.ok, i: x.i, got: x.got, need: x.need })) },
       missions, exp, board: board_, groups };
   }
-  const REACT_VIEWS = { perfil: perfilView, quests: questsView, recompensas: rewardsView, concierge: conciergeView };
+  const REACT_VIEWS = { perfil: perfilView, quests: questsView, recompensas: rewardsView, concierge: conciergeView, agenda: agendaView, resumen: dossierView };
 
   /* ---- Exp 03 · Concierge + perfil de match ---- */
   /* Mensaje del chat: avatar + burbuja (usuario a la derecha, IA a la izquierda) y, si las hay, sesiones citadas */
@@ -2153,41 +2153,24 @@ export function bootKnetApp() {
   }
 
   /* ---- Exp 04 · Dossier ---- */
-  function tabDossier() {
+  /* Vista del «Dossier» (DossierTab.jsx). Las acciones siguen en el motor: data-act gen/dospdf/copy/goto/person/chat,
+     la selección de evento y día (data-evsel/data-evday) y las casillas del plan (data-action, evento change). */
+  let copyFb = null; // texto a copiar a mano si el navegador bloqueó el portapapeles (se ve en #copyFallback)
+  function dossierView() {
     const p = PERSONAS[A.ind], d = IND[A.ind], acts = actions();
-    const rs = getSel("res"), sess = resSessions(), ins = insights(sess), scope = resScopeLabel(rs);
+    const rs = getSel("res"), sess = resSessions(), ins = insights(sess), scope = resScopeLabel(rs), ai = aiDossierOf(rs);
     const planned = rs.ev === "all" ? myEvIds().reduce((n, id) => n + evById(id).days.length * 4, 0) : rs.day === -1 ? evById(rs.ev).days.length * 4 : 4;
-    const col = (key, icon, title, sub, body) => `<section class="dcol" style="--c:${STEP_C[key][0]};--fg:${STEP_C[key][1]}"><header class="dcol-h"><span class="cyc-ico" style="width:44px;height:44px;border-radius:14px">${svg(icon)}</span><div><div class="font-display font-extrabold text-[18px] leading-tight">${title}</div><div class="text-[12px] text-mute">${sub}</div></div></header><div class="grid gap-2">${body}</div></section>`;
-    const empty = (txt, target, l) => `<div class="dempty">${txt}<div style="margin-top:8px">${act("goto", target, `${l} ${svg("arrow")}`)}</div></div>`;
-    const done = acts.filter(a => A.actions[a.id]).length;
     const when = A.dossierAt ? new Date(A.dossierAt).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" }) : "";
-    return `<div class="stack">
-      ${evDayBar("res")}
-      <article class="pcard">
-        <header class="pcard-h"><div><span class="pcard-k">Experiencia 08 · Dossier</span><h2 class="pcard-t">Dossier de ${p.name}</h2><div class="text-mute text-[14px]">${d.role} · ${p.company} · ${esc(scope)}</div></div>
-          <div class="flex flex-wrap gap-2 items-center">${A.dossierAt ? `<span class="chip chip-emerald">${svg("check")}Generado · ${when}</span>` : `<span class="chip">${svg("clock")}Borrador en vivo</span>`}
-          ${act("gen", "", `${svg("spark")}<span>${A.dossierAt ? "Regenerar" : "Generar Dossier final"}</span>`, A.dossierAt ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm")}${A.dossierAt ? act("dospdf", "", `${svg("file")}<span>Descargar PDF</span>`, "btn btn-primary btn-sm") : ""}${act("copy", "", `${svg("file")}Copiar resumen`, "btn btn-ghost btn-sm")}</div></header>
-        <div class="stat-row">
-          <div class="stat"><span class="stat-k">XP total</span><span class="stat-v tabular">${fmt(A.xp)}</span><span class="stat-s">Nivel ${lvl()} · ${lvlName()}</span></div>
-          <div class="stat"><span class="stat-k">Sesiones</span><span class="stat-v tabular">${sess.length}<small>/${planned}</small></span><span class="stat-s">con check-in</span></div>
-          <div class="stat"><span class="stat-k">Conexiones</span><span class="stat-v tabular">${A.connections.length}</span><span class="stat-s">con contexto</span></div>
-          <div class="stat"><span class="stat-k">Plan</span><span class="stat-v tabular">${done}<small>/${acts.length}</small></span><span class="stat-s">acciones hechas</span></div>
-        </div>
-        <div id="copyFallback" hidden></div>
-      </article>
-      ${aiDossierCard(rs)}
-      <div class="dgrid">
-        ${col("evento", "calendar", "Evento", "Lo que viviste", sess.length ? sess.map(x => `<div class="ditem">${esc(x.ttl)}<small>${esc(evById(x.ev).city)} · Día ${x.day + 1} · ${x.tm} · ${esc(x.room)}</small></div>`).join("") : empty(`Aún no hay check-ins en ${esc(scope)}. Haz check-in desde tu Agenda IA.`, "agenda", "Ir a mi agenda"))}
-        ${col("insight", "bulb", "Insight", "Lo que aprendiste", ins.length ? ins.map(x => `<div class="ditem">${x.text}<small>Fuente: ${x.src}</small></div>`).join("") : empty("Asiste a sesiones o pide un resumen al Concierge.", "concierge", "Abrir Concierge"))}
-        ${col("conexion", "handshake", "Conexión", "A quién conociste", A.connections.length ? A.connections.map(n => { const m = matchOf(n), q = qrPerson(n); return m ? `<button type="button" class="ditem ditem-btn" data-act="person" data-v="${esc(n)}">${m[1]}<small>${m[2]} · ver perfil</small></button>` : `<button type="button" class="ditem ditem-btn" data-act="chat" data-v="${esc(n)}">${esc(nm(n))}<small>${q ? esc(q.role) + " · por QR en " + esc(q.lugar) + ", " + esc(q.hora) : ""} · chatear</small></button>`; }).join("") : empty("Conecta con tus matches estratégicos.", "red:matchesCard", "Ver matches"))}
-        ${col("accion", "bolt", "Acción", "Plan de 30 días", acts.map(a => `<label class="ditem dcheck" for="da-${esc(a.id)}"><input type="checkbox" id="da-${esc(a.id)}" data-action="${esc(a.id)}" ${A.actions[a.id] ? "checked" : ""}><span>${a.text}</span></label>`).join(""))}
-      </div>
-    </div>`;
-  }
-  function aiDossierCard(rs) {
-    const ai = aiDossierOf(rs); if (!ai) return "";
-    return `<article class="pcard"><header class="pcard-h"><div><span class="pcard-k">Dossier · IA</span><h2 class="pcard-t">Resumen generado por IA</h2></div><span class="chip chip-accent">${svg("spark")}IA</span></header>
-      <p class="text-[15px]">${esc(ai.notes)}</p>${ai.paraTi ? `<p class="text-mute text-[14px]">${esc(ai.paraTi)}</p>` : ""}</article>`;
+    return { head: headView("resumen"), bar: evBarData("res"), name: p.name, sub: `${d.role} · ${p.company} · ${scope}`, scope,
+      generated: !!A.dossierAt, when, copyText: copyFb,
+      stats: { xp: fmt(A.xp), level: `Nivel ${lvl()} · ${lvlName()}`, sessions: sess.length, planned, conns: A.connections.length, done: acts.filter(a => A.actions[a.id]).length, acts: acts.length },
+      ai: ai ? { notes: ai.notes, paraTi: ai.paraTi || "" } : null,
+      events: sess.map(x => ({ id: x.id, ttl: x.ttl, meta: `${evById(x.ev).city} · Día ${x.day + 1} · ${x.tm} · ${x.room}` })),
+      insights: ins.map(x => ({ text: x.text, src: x.src })),
+      people: A.connections.map(n => { const m = matchOf(n), q = qrPerson(n);
+        return m ? { n, act: "person", name: m[1], small: `${m[2]} · ver perfil` }
+          : { n, act: "chat", name: nm(n), small: `${q ? `${q.role} · por QR en ${q.lugar}, ${q.hora}` : ""} · chatear` }; }),
+      plan: acts.map(a => ({ id: a.id, text: a.text, checked: !!A.actions[a.id] })) };
   }
   const summaryText = () => {
     const p = PERSONAS[A.ind], d = IND[A.ind], L = [];
@@ -3233,21 +3216,31 @@ export function bootKnetApp() {
   function resScopeLabel(s) { if (s.ev === "all") return "Todos mis eventos"; const ev = evById(s.ev); return `${ev.name}${s.day >= 0 ? ` · Día ${s.day + 1}` : ""}`; }
 
   /* Selector superior: evento + pestañas por día */
-  function evDayBar(scope) {
-    const ids = myEvIds(); if (!ids.length) return "";
+  function evBarData(scope) {
+    const ids = myEvIds(); if (!ids.length) return null;
     const s = getSel(scope), all = scope === "res", ev = s.ev !== "all" ? evById(s.ev) : null;
     const cnt = (id, di) => sessionsFor(id, di).filter(x => A.attended.includes(x.id)).length;
-    const dayBtn = (i, label, sub, foot) => { const on = s.day === i;
-      return `<button type="button" role="tab" aria-selected="${on}" class="evday ${on ? "on" : ""}" data-evday="${scope}" data-v="${i}"><b>${label}</b><span>${sub}</span>${foot ? `<i class="tabular">${foot}</i>` : ""}</button>`; };
+    const plural = (n) => `${n} día${n > 1 ? "s" : ""}`;
+    return { scope, sel: s.ev, consolidated: `Vista consolidada de ${ids.length} evento${ids.length > 1 ? "s" : ""}`,
+      options: (all ? [{ id: "all", label: `Todos mis eventos (${ids.length})` }] : []).concat(ids.map(id => { const e = evById(id); return { id, label: `${e.name} · ${e.city}${isEnded("ev:" + id) ? " · finalizado" : ""}` }; })),
+      ev: ev ? { name: ev.name, place: `${ev.city} · ${ev.venue.split(" · ")[0]}`, date: ev.days.length ? `${ev.date} · ${plural(ev.days.length)}` : ev.date, ended: isEnded("ev:" + ev.id), when: ev.when,
+        days: (all ? [{ i: -1, label: "Todos", sub: plural(ev.days.length), foot: "" }] : []).concat(ev.days.map((d, i) => ({ i, label: `Día ${i + 1}`, sub: dayTxt(d), foot: `${cnt(ev.id, i)}/4 check-in` }))),
+        daysAria: `Días de ${ev.name}` } : null, day: s.day };
+  }
+  /* Plantilla del selector (la usa Mis eventos, que aún es del motor; Agenda y Dossier usan EvDayBar.jsx) */
+  function evDayBar(scope) {
+    const b = evBarData(scope); if (!b) return "";
+    const dayBtn = (x) => { const on = b.day === x.i;
+      return `<button type="button" role="tab" aria-selected="${on}" class="evday ${on ? "on" : ""}" data-evday="${scope}" data-v="${x.i}"><b>${x.label}</b><span>${x.sub}</span>${x.foot ? `<i class="tabular">${x.foot}</i>` : ""}</button>`; };
     return `<section class="evbar" aria-label="Selector de evento y día">
       <div class="evbar-top">
         <label class="evbar-sel"><span class="evbar-k">${svg("calendar")}Evento</span>
-          <span class="evbar-select"><select class="input" data-evsel="${scope}" aria-label="Elige un evento">${all ? `<option value="all" ${s.ev === "all" ? "selected" : ""}>Todos mis eventos (${ids.length})</option>` : ""}${ids.map(id => { const e = evById(id); return `<option value="${id}" ${s.ev === id ? "selected" : ""}>${esc(e.name)} · ${e.city}${isEnded("ev:" + id) ? " · finalizado" : ""}</option>`; }).join("")}</select></span></label>
-        <div class="evbar-meta">${ev
-          ? `<span>${svg("pin")}${esc(ev.city)} · ${esc(ev.venue.split(" · ")[0])}</span><span>${svg("calendar")}${ev.days.length ? `${ev.date} · ${ev.days.length} día${ev.days.length > 1 ? "s" : ""}` : ev.date}</span>${isEnded("ev:" + ev.id) ? `<span class="chip sum-done">${svg("check")}Finalizado</span>` : `<span class="chip chip-cyan">${svg("clock")}${ev.when}</span>`}`
-          : `<span>${svg("layers")}Vista consolidada de ${ids.length} evento${ids.length > 1 ? "s" : ""}</span>`}</div>
+          <span class="evbar-select"><select class="input" data-evsel="${scope}" aria-label="Elige un evento">${b.options.map(o => `<option value="${o.id}" ${b.sel === o.id ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></span></label>
+        <div class="evbar-meta">${b.ev
+          ? `<span>${svg("pin")}${esc(b.ev.place)}</span><span>${svg("calendar")}${b.ev.date}</span>${b.ev.ended ? `<span class="chip sum-done">${svg("check")}Finalizado</span>` : `<span class="chip chip-cyan">${svg("clock")}${b.ev.when}</span>`}`
+          : `<span>${svg("layers")}${b.consolidated}</span>`}</div>
       </div>
-      ${ev ? `<div class="evbar-days" role="tablist" aria-label="Días de ${esc(ev.name)}">${all ? dayBtn(-1, "Todos", `${ev.days.length} día${ev.days.length > 1 ? "s" : ""}`) : ""}${ev.days.map((d, i) => dayBtn(i, `Día ${i + 1}`, dayTxt(d), `${cnt(ev.id, i)}/4 check-in`)).join("")}</div>` : ""}
+      ${b.ev ? `<div class="evbar-days" role="tablist" aria-label="${esc(b.ev.daysAria)}">${b.ev.days.map(dayBtn).join("")}</div>` : ""}
     </section>`;
   }
   panel.addEventListener("change", (e) => {
@@ -3261,34 +3254,28 @@ export function bootKnetApp() {
   });
 
   /* 04 · Agenda personalizada, filtrada por evento y día */
-  function agendaHTML() {
-    const d = IND[A.ind];
-    if (!myEvIds().length) return `<article class="pcard" id="agendaCard"><div class="me-empty">${svg("calendar")}<span>Aún no estás inscrito en ningún evento. Inscríbete y la IA armará tu agenda para cada día.</span>${act("goto", "eventos", `Explorar eventos ${svg("arrow")}`, "pill-btn")}</div></article>`;
-    const s = getSel("main"), ev = evById(s.ev), list = sessionsFor(ev.id, s.day), ended = isEnded("ev:" + ev.id), done = list.filter(x => A.attended.includes(x.id)).length;
-    if (!ev.days.length) return `${evDayBar("main")}${tbcCardHTML(ev, "agendaCard")}`;
-    return `${evDayBar("main")}
-      <article class="pcard" id="agendaCard">
-        <header class="pcard-h"><div><span class="pcard-k">${ev.hosted ? t("org.agendaK") : "Agenda IA"} · ${esc(ev.city)} · Día ${s.day + 1} de ${ev.days.length}</span><h2 class="pcard-t">${esc(ev.name)}</h2><div class="text-mute text-[14px]">${dayTxt(ev.days[s.day], { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · configurada para ${d.role}</div></div><span class="chip chip-emerald tabular">${svg("check")}${done}/${list.length} check-ins</span></header>
-        <p class="text-mute text-[14px]" style="margin-top:-6px">${ended ? "Este evento ya terminó: puedes revisar a qué sesiones asististe y abrir sus resúmenes." : ev.hosted ? t("org.agendaLede") : "La IA eligió 4 sesiones de este día según tu rol, tu industria y tus intereses. Cada check-in alimenta el resumen de este evento."}</p>
-        ${ev.hosted ? (list.length ? "" : `<div class="me-empty">${svg("calendar")}<span>${t("org.agendaEmpty")}</span></div>`) : `<p class="ai-note text-mute text-[13px] flex flex-wrap items-center gap-x-2 gap-y-1" data-ai-note><span class="ico" style="width:14px;height:14px">${svg("info")}</span><span>Recomendación orientativa: la IA propone estas sesiones con los temas del evento; no son la agenda oficial. Confirma horarios y salas con el organizador.</span>${ev.url ? `<a href="${esc(ev.url)}" target="_blank" rel="noopener" class="ev-src">${svg("link")}Consultar la agenda oficial</a>` : ""}</p>`}
-        <div class="grid gap-3">${list.map(x => { const ok = A.attended.includes(x.id);
-          return `<div class="agenda-item ${ok ? "is-done" : ""}" data-ses="${esc(x.id)}" tabindex="-1"><div class="time tabular">${x.tm}</div><div class="min-w-0">
-            <div class="flex flex-wrap items-center gap-2"><span class="chip">${x.kind}</span><span class="text-[12px] text-mute flex items-center gap-1"><span class="ico" style="width:12px;height:12px">${svg("pin")}</span>${esc(x.room)}</span></div>
-            <div class="font-semibold mt-1.5 leading-snug">${esc(x.ttl)}</div>
-            ${x.tags && x.tags.length ? `<div class="ses-tags" aria-label="${esc(t("cap.topics"))}">${x.tags.map(y => `<span class="chip">${esc(y)}</span>`).join("")}</div>` : ""}
-            <div class="text-[13px] text-accentsoft mt-1 flex gap-1.5 items-start"><span class="ico flex-none" style="width:14px;height:14px;margin-top:3px">${svg("spark")}</span><span>${esc(x.why)}</span></div>
-            <div class="me-actions" style="margin-top:10px">${ok ? `<span class="chip chip-emerald">${svg("check")}Asististe · +40 XP</span>${sumCtl("ses:" + x.id)}` : ended ? `<span class="chip">${svg("lock")}No hiciste check-in</span>` : act("attend", x.id, `${svg("qr")}Check-in QR · +40 XP`, "btn btn-emerald btn-sm") + (nfcOk() ? act("nfcattend", x.id, `${svg("nfc")}Check-in NFC`, "btn btn-ghost btn-sm") : "")}</div>
-          </div></div>`; }).join("")}</div>
-        <div class="pcard-foot">${svg("users")}<span>${!d.matches.length ? "Tus matches aparecerán en Mi red cuando haya asistentes reales afines." : d.matches.filter(m => !isConn(m[1])).length ? `${d.matches.filter(m => !isConn(m[1])).length} conexiones estratégicas te esperan en Mi red.` : "Ya conectaste con todos tus matches sugeridos."}</span>${act("goto", "red:matchesCard", `Ver matches ${svg("arrow")}`, "pill-btn")}</div>
-      </article>`;
+  /* Vista de la «Agenda» (AgendaTab.jsx). Acciones en el motor: data-act attend/nfcattend/goto/evinfo/evactive, los
+     controles del resumen (sumCtl: data-sumend/sumopen/sumdl) y el selector de evento y día. */
+  function agendaView() {
+    const head = headView("agenda");
+    if (!myEvIds().length) return { head, empty: true };
+    const s = getSel("main"), ev = evById(s.ev), bar = evBarData("main");
+    if (!ev.days.length) return { head, bar, tbc: tbcData(ev) };
+    const d = IND[A.ind], list = sessionsFor(ev.id, s.day), ended = isEnded("ev:" + ev.id), pending = d.matches.filter(m => !isConn(m[1])).length;
+    return { head, bar, agenda: {
+      kicker: `${ev.hosted ? t("org.agendaK") : "Agenda IA"} · ${ev.city} · Día ${s.day + 1} de ${ev.days.length}`, name: ev.name,
+      dateLine: `${dayTxt(ev.days[s.day], { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · configurada para ${d.role}`,
+      done: list.filter(x => A.attended.includes(x.id)).length, total: list.length, hosted: !!ev.hosted, ended, nfc: nfcOk(), url: ev.url || "",
+      lede: ended ? "Este evento ya terminó: puedes revisar a qué sesiones asististe y abrir sus resúmenes." : ev.hosted ? t("org.agendaLede") : "La IA eligió 4 sesiones de este día según tu rol, tu industria y tus intereses. Cada check-in alimenta el resumen de este evento.",
+      emptyHosted: ev.hosted && !list.length ? t("org.agendaEmpty") : "", topicsAria: t("cap.topics"),
+      sessions: list.map(x => { const ok = A.attended.includes(x.id); return { id: x.id, tm: x.tm, kind: x.kind, room: x.room, ttl: x.ttl, tags: x.tags || [], why: x.why, ok, sumHTML: ok ? sumCtl("ses:" + x.id) : "" }; }),
+      foot: !d.matches.length ? "Tus matches aparecerán en Mi red cuando haya asistentes reales afines." : pending ? `${pending} conexiones estratégicas te esperan en Mi red.` : "Ya conectaste con todos tus matches sugeridos." } };
   }
 
   /* Evento inscrito sin días publicados: se puede explorar, pero no hay agenda ni check-in todavía */
-  function tbcCardHTML(ev, id) {
-    return `<article class="pcard" id="${id}"><header class="pcard-h"><div><span class="pcard-k">${esc(ev.city)} · ${esc(ev.date)}</span><h2 class="pcard-t">${esc(ev.name)}</h2></div><span class="chip chip-cyan">${svg("clock")}Fecha por confirmar</span></header>
-      <div class="conn-empty">${svg("calendar")}<div><b>El organizador aún no ha publicado los días</b><p class="text-mute text-[14px]">Ya estás inscrito. Cuando ${esc(ev.org || "el organizador")} confirme fechas y sede, la IA armará tu agenda por día y podrás hacer check-in en cada sesión.</p>
-        <div class="flex flex-wrap gap-2" style="margin-top:10px">${act("evinfo", ev.id, `${svg("file")}Ver detalles`)}${ev.url ? `<a href="${esc(ev.url)}" target="_blank" rel="noopener" class="pill-btn">${svg("link")}Sitio oficial</a>` : ""}${myEvIds().some(x => evById(x).days.length) ? act("evactive", myEvIds().find(x => evById(x).days.length), `${svg("calendar")}Ir a un evento con agenda`) : act("goto", "eventos", `${svg("map")}Explorar eventos`)}</div></div></div>
-    </article>`;
+  function tbcData(ev) {
+    const withDays = myEvIds().find(x => evById(x).days.length);
+    return { evId: ev.id, kicker: `${ev.city} · ${ev.date}`, name: ev.name, org: ev.org || "el organizador", url: ev.url || "", withDays: withDays || null };
   }
   /* 03 · Mis eventos: tarjeta del evento seleccionado + programa del día */
   function selEventHTML() {
@@ -4183,9 +4170,9 @@ export function bootKnetApp() {
     recompensas: () => "", // la pinta React (RewardsTab.jsx, rewardsView())
     concierge: () => "", // la pinta React (ConciergeTab.jsx, conciergeView())
     miseventos: () => isAdminMode() ? adminEventsHTML() : `<div class="me-seg" role="tablist" aria-label="Vista de Mis eventos"><button type="button" role="tab" class="me-seg-b" data-meview="mine" aria-selected="${meView === "mine"}">${svg("calendar")}Mis inscripciones y meetups</button><button type="button" role="tab" class="me-seg-b" data-meview="venue" aria-selected="${meView === "venue"}">${svg("layers")}Recinto</button><button type="button" role="tab" class="me-seg-b" data-meview="explore" aria-selected="${meView === "explore"}">${svg("map")}Explorar próximos eventos</button>${invSegHTML()}${isOrganizer() ? `<button type="button" role="tab" class="me-seg-b" id="orgTab" data-meview="creator" aria-selected="${meView === "creator"}">${svg("pen")}${t("org.tab")}</button>` : ""}</div>${meView === "creator" && isOrganizer() ? `<div class="stack">${org.html()}</div>` : meView === "explore" ? tabEventos() : meView === "invites" ? `<div class="stack">${invitesHTML()}</div>` : meView === "venue" ? `${myEvIds().length ? evDayBar("main") : ""}${venueHTML()}` : tabMisEventos()}`,
-    agenda: () => `<div class="stack">${agendaHTML()}</div>`,
+    agenda: () => "", // la pinta React (AgendaTab.jsx, agendaView())
     red: () => { const P = perfilParts(); return `<div class="stack red-view"><div class="red-grid"><div class="stack">${P.net}${redChipsHTML()}</div><div class="stack">${redCredHTML()}${connsInlineHTML()}</div></div>${redMatchesHTML()}${attendeesHTML()}</div>`; },
-    resumen: tabDossier
+    resumen: () => "" // la pinta React (DossierTab.jsx, dossierView())
   };
   let meView = "mine";
   /* Panel de creador de eventos (src/lib/engine/organizer.js): solo con cuenta sincronizada y rol organizer/admin */
@@ -4246,7 +4233,7 @@ export function bootKnetApp() {
     if ($("#venueCanvas")) startVenue(); else if (vnStopFn) vnStopFn();
     if ($("#myQr")) startQrTimer(); else clearInterval(qrTimer);
   }
-  function refresh() { renderHeader(); if (inApp) { const y = window.scrollY; renderBanner(); renderTabs(); if (!(curTab === "miseventos" && ((meView === "venue" && (VN.xr || VN.mode !== "overview")) || (meView === "creator" && org.dirty)))) renderTab(false); window.scrollTo(0, y); } if (!$("#m-res").hidden) renderRes(); if (!$("#m-perm").hidden) renderPerm(); }
+  function refresh() { renderHeader(); if (inApp) { const y = window.scrollY; renderBanner(); renderTabs(); if (!(curTab === "miseventos" && ((meView === "venue" && (VN.xr || VN.mode !== "overview")) || (meView === "creator" && org.dirty)))) renderTab(false); window.scrollTo(0, y); } if (!$("#m-perm").hidden) renderPerm(); }
   /* Navegación por estado (no depende de eventos de hash del visor) */
   const setHash = (h) => { try { history.replaceState(null, "", "#" + h); } catch (e) {} };
   function applyView() {
@@ -5359,8 +5346,9 @@ export function bootKnetApp() {
       return; }
     if (a === "dospdf") { downloadDossier(); return; }
     if (a === "copy") { const txt = summaryText();
-      const fallback = () => { const box = $("#copyFallback"); box.hidden = false; box.innerHTML = `<label for="copyTa" class="text-[13px] text-mute">Tu navegador bloqueó el portapapeles. Selecciona y copia el texto:</label><textarea id="copyTa" class="select" rows="8" readonly style="margin-top:8px;font-family:var(--f-mono);font-size:12px"></textarea>`; const ta = $("#copyTa"); ta.value = txt; ta.focus(); ta.select(); };
-      try { navigator.clipboard.writeText(txt).then(() => toast("<b>Resumen copiado</b> al portapapeles", "file"), fallback); } catch (err) { fallback(); }
+      // Portapapeles bloqueado: el texto se muestra en #copyFallback (lo pinta DossierTab) para copiarlo a mano
+      const fallback = () => { copyFb = txt; renderTab(false); const ta = $("#copyTa"); if (ta) { ta.focus(); ta.select(); } };
+      try { navigator.clipboard.writeText(txt).then(() => { if (copyFb) { copyFb = null; renderTab(false); } toast("<b>Resumen copiado</b> al portapapeles", "file"); }, fallback); } catch (err) { fallback(); }
       return; }
   };
   /* ---- Permisos MCP: tarjeta compacta en Mi perfil que abre una ventana ---- */
@@ -5393,29 +5381,6 @@ export function bootKnetApp() {
     if (b.dataset.act === "resync" || (b.dataset.act === "revoke" && b.dataset.armed === "1")) closeModal($("#m-perm"));
     onAct(b);
   });
-  /* ---- Resumen post-Summit: tarjeta en Mi perfil que abre una ventana ---- */
-  function resumenCardHTML() {
-    const acts = actions(), done = acts.filter(a => A.actions[a.id]).length;
-    const when = A.dossierAt ? new Date(A.dossierAt).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" }) : "";
-    return `<button type="button" class="pcard res-open" data-openres aria-haspopup="dialog">
-      <span class="res-open-ic">${svg("file")}</span>
-      <span class="res-open-main"><span class="pcard-k">Resumen post-Summit</span><span class="pcard-t">Tu resumen del Summit</span><span class="res-open-flow">Evento → Insight → Conexión → Acción</span></span>
-      <span class="res-open-stats"><span><b class="tabular">${A.attended.length}</b>sesiones</span><span><b class="tabular">${insights().length}</b>insights</span><span><b class="tabular">${A.connections.length}</b>conexiones</span><span><b class="tabular">${done}/${acts.length}</b>acciones</span></span>
-      <span class="res-open-cta">${A.dossierAt ? `<span class="chip chip-emerald">${svg("check")}Generado · ${when}</span>` : `<span class="chip">${svg("clock")}Borrador en vivo</span>`}<span class="btn btn-primary btn-sm">Abrir resumen ${svg("arrow")}</span></span>
-    </button>`;
-  }
-  function renderRes() {
-    const body = $("#resBody"), st = body.scrollTop;
-    body.innerHTML = `<div class="res-top"><button type="button" class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar">${svg("x")}</button></div>${tabDossier()}`;
-    body.scrollTop = st;
-  }
-  function openRes() { renderRes(); $("#resBody").scrollTop = 0; if ($("#m-res").hidden) openModal("res"); }
-  panel.addEventListener("click", (e) => { if (e.target.closest("[data-openres]")) openRes(); });
-  $("#m-res").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-act]"); if (!b) return;
-    if (b.dataset.act === "goto") closeModal($("#m-res"));
-    onAct(b);
-  });
   panel.addEventListener("click", (e) => {
     if (pickerClick(e)) return;
     const b = e.target.closest("[data-act]"); if (b) onAct(b); });
@@ -5426,7 +5391,6 @@ export function bootKnetApp() {
     if (x.dataset.action) { A.actions[x.dataset.action] = x.checked; save(); if (x.checked) toast("<b>Acción completada</b> · plan de 30 días", "check"); refresh(); }
   }
   panel.addEventListener("change", panelChange);
-  $("#m-res").addEventListener("change", panelChange);
   $("#m-perm").addEventListener("change", panelChange);
   panel.addEventListener("submit", (e) => { if (e.target.id !== "chatForm") return; e.preventDefault(); const inp = $("#chatIn"); const q = inp.value; inp.value = ""; ask(q); });
   window.addEventListener("hashchange", () => { if (!mailLinkReturn()) route(); }); // enlace del correo abierto con la app ya cargada
