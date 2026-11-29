@@ -1,0 +1,53 @@
+import { test, expect } from "@playwright/test";
+import { installMockApi, seedSession } from "./support/mock-api.js";
+
+/* «Mis eventos» como componente React (knet-frontend#54). «Mis inscripciones» e «Invitaciones» son JSX; el recinto 3D,
+   «Explorar» y el panel de creador son islas del motor. */
+const waitSync = (api) => expect.poll(() => api.log.filter((r) => r.path === "/api/me/connections").length).toBeGreaterThanOrEqual(1);
+
+test("Mis eventos (React): resumen con detalle, evento activo, historial y cambio entre vistas", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const api = await installMockApi(page);
+  await seedSession(page);
+  await page.goto("/#miseventos");
+  await waitSync(api);
+  const t = page.locator('#appPanel [data-react-tab="miseventos"]');
+  await expect(t.locator('.me-seg-b[data-meview="mine"]')).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#engineTab")).toBeEmpty();
+  await expect(t.locator("#selEvCard .pcard-t")).toBeVisible();
+  await expect(t.locator("#myEventsCard [data-ne=\"new\"]")).toBeVisible();
+  await expect(t.locator("#historyCard")).toBeVisible();
+
+  // Tarjeta del resumen: abre su detalle con el foco en la tarjeta y se cierra
+  const tile = t.locator('.ms-tile[data-mestat="evs"]');
+  await expect(tile.locator("b")).toHaveText("1");
+  await tile.click();
+  await expect(tile).toHaveAttribute("aria-expanded", "true");
+  await expect(tile).toBeFocused();
+  await expect(t.locator("#meStatPanel .ms-row")).toHaveCount(1);
+  await t.locator('#meStatPanel .ms-x').click();
+  await expect(t.locator("#meStatPanel")).toHaveCount(0);
+
+  // Islas del motor: el recinto y «Explorar»; y de vuelta a la vista en JSX
+  await t.locator('.me-seg-b[data-meview="venue"]').click();
+  await expect(t.locator('.me-seg-b[data-meview="venue"]')).toHaveAttribute("aria-selected", "true");
+  await expect(t.locator("#selEvCard")).toHaveCount(0);
+  await t.locator('.me-seg-b[data-meview="explore"]').click();
+  await expect(t.locator('.me-seg-b[data-meview="explore"]')).toHaveAttribute("aria-selected", "true");
+  await t.locator('.me-seg-b[data-meview="mine"]').click();
+  await expect(t.locator("#selEvCard")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Mis eventos (React): Invitaciones vacías ofrecen proponer un evento", async ({ page }) => {
+  const api = await installMockApi(page);
+  await seedSession(page);
+  await page.goto("/#miseventos");
+  await waitSync(api);
+  const t = page.locator('#appPanel [data-react-tab="miseventos"]');
+  await t.locator("#invTab").click();
+  await expect(t.locator("#invitesCard")).toBeVisible();
+  await expect(t.locator("#invitesCard .ms-empty [data-ne=\"new\"]")).toBeVisible();
+  await expect(t.locator("#invTab")).toHaveAttribute("aria-label", "Invitaciones · Sin pendientes");
+});
