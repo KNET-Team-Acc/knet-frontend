@@ -67,8 +67,10 @@ export async function installMockApi(page, opts = {}) {
     consents: [],
     deleted: false,
     tokens: 0,
-    // eventos del panel de creador: id → evento con info, venue, speakers, sessions, missions (owner: otro organizador; si no, el usuario)
-    admin: new Map((opts.adminEvents || []).map((e) => [e.id, { venueName: "", dateLabel: "", lat: null, lon: null, tags: [], industries: [], description: "", sourceUrl: null,
+    // eventos del panel de creador: id → evento con info, venue, speakers, sessions, missions (owner: otro organizador; si no, el usuario).
+    // Copia profunda: las pruebas pasan objetos de módulo (p. ej. EV de capacity.spec) y el mock los modifica (inscritos,
+    // encuestas…); sin copiarlos, una prueba anterior del mismo worker dejaba inscritos de más en la siguiente.
+    admin: new Map((opts.adminEvents || []).map((e) => structuredClone(e)).map((e) => [e.id, { venueName: "", dateLabel: "", lat: null, lon: null, tags: [], industries: [], description: "", sourceUrl: null,
       organizer: "", status: "draft", info: null, venue: null, days: [], speakers: [], sessions: [], missions: [], capacity: null, regs: [], surveys: [], ...e }])),
     adminSeq: 0,
   };
