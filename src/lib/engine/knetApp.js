@@ -1543,7 +1543,7 @@ export function bootKnetApp() {
   /* ---- Pestañas que ya son componentes React (src/components/app/tabs, knet-frontend#22) ----
      El motor calcula la vista (solo datos; HTML solo para piezas que siguen siendo del motor: avatar, insignia,
      editor de un dato) y la publica en cada renderTab(). La cuenta admin sigue con su «Mi cuenta» del motor. */
-  const REACT_TABS = ["perfil", "quests", "recompensas", "concierge", "agenda", "resumen"]; // knet-frontend#54: las demás, una a una
+  const REACT_TABS = ["perfil", "quests", "recompensas", "concierge", "agenda", "resumen", "red"]; // knet-frontend#54: las demás, una a una
   let reactSeq = 0;
   function isReactTab() { return REACT_TABS.includes(curTab) && !isAdminMode(); }
   function headView(tab) {
@@ -1604,7 +1604,7 @@ export function bootKnetApp() {
     return { head: headView("quests"), level, badges: { got: badgeNames().length, total: bs.length, items: bs.map(x => ({ n: x.n, ok: !!x.ok, i: x.i, got: x.got, need: x.need })) },
       missions, exp, board: board_, groups };
   }
-  const REACT_VIEWS = { perfil: perfilView, quests: questsView, recompensas: rewardsView, concierge: conciergeView, agenda: agendaView, resumen: dossierView };
+  const REACT_VIEWS = { perfil: perfilView, quests: questsView, recompensas: rewardsView, concierge: conciergeView, agenda: agendaView, resumen: dossierView, red: redView };
 
   /* ---- Exp 03 · Concierge + perfil de match ---- */
   /* Mensaje del chat: avatar + burbuja (usuario a la derecha, IA a la izquierda) y, si las hay, sesiones citadas */
@@ -1840,39 +1840,28 @@ export function bootKnetApp() {
     att.at = Date.now(); att.loading = false;
     if (curTab === "red") renderTab(false);
   }
-  function attCardHTML(a, mine) {
-    const n = personKey({ userId: a.userId }), name = apiTxt(a.name, 120), ints = Array.isArray(a.interests) ? a.interests.map(x => apiTxt(x, 60)).filter(Boolean) : [];
-    const common = ints.filter(x => mine.has(intKey(x))), rest = ints.filter(x => !mine.has(intKey(x))).slice(0, Math.max(0, 3 - common.length));
-    const sc = a.connection || {};
-    const state = isConn(n) ? "conn" : isInbound(n) ? "in" : isPending(n) ? "out"
-      : sc.status === "accepted" ? "conn" : sc.status === "pending" ? (sc.direction === "incoming" ? "in" : "out") : "none";
-    const acts = state === "conn" ? `<span class="chip chip-emerald">${svg("check")}${esc(t("att.connected"))}</span>${isConn(n) ? act("chat", n, `${svg("msg")}${esc(t("att.chat"))}`, "btn btn-ghost btn-sm") : ""}`
-      : state === "in" ? `<button type="button" class="btn btn-emerald btn-sm" data-inacc="${esc(n)}">${svg("check")}${esc(t("req.accept"))}</button><button type="button" class="btn btn-ghost btn-sm" data-indec="${esc(n)}">${esc(t("req.decline"))}</button>`
-      : state === "out" ? `<span class="chip chip-cyan"><span class="pend-dot"></span>${esc(t("att.pending"))}</span><button type="button" class="pill-btn" data-attcancel="${esc(n)}" aria-label="${esc(t("req.cancelAria").replace("{0}", name))}">${esc(t("req.cancel"))}</button>`
-      : `<button type="button" class="btn btn-primary btn-sm" data-attconn="${esc(a.userId)}" aria-label="${esc(t("att.connectAria").replace("{0}", name))}">${svg("handshake")}${esc(t("att.connect"))}</button>`;
-    return `<li class="att">
-      <div class="att-top"><span class="conn-av cc-av" style="--h:${hashStr(n) % 360}">${esc(String(a.initials || initialsOf(name)).slice(0, 3))}</span>
-        <div class="min-w-0"><div class="cc-name"><span>${esc(name)}</span></div><div class="cc-role">${esc(apiTxt(a.headline, 160) || t("att.noHeadline"))}</div></div></div>
-      ${common.length || rest.length ? `<div class="att-ints">${common.map(x => `<span class="chip chip-accent">${svg("check")}${esc(intLabel(x))}</span>`).join("")}${rest.map(x => `<span class="chip">${esc(intLabel(x))}</span>`).join("")}</div>` : ""}
-      ${common.length ? `<div class="att-why">${esc(t(common.length === 1 ? "att.common1" : "att.commonN").replace("{0}", common.length))}</div>` : ""}
-      <div class="att-acts">${acts}</div>
-    </li>`;
-  }
-  function attendeesHTML() {
-    if (!attReady() || att.missing) return "";
-    const ev = attEvent(); if (!ev) return "";
+  /* Vista del directorio de asistentes del evento activo (sección de RedTab.jsx). null = no se muestra. Mantiene el
+     efecto de la plantilla: pedir la lista si es de otro evento o tiene más de un minuto. */
+  function attendeesView() {
+    if (!attReady() || att.missing) return null;
+    const ev = attEvent(); if (!ev) return null;
     if (!att.loading && (att.ev !== ev || Date.now() - att.at > 60000)) setTimeout(() => loadAttendees(), 0);
     const evName = (evById(ev) || {}).name || "";
     const items = att.list && att.list.ev === ev ? att.list.items : null;
     const mine = new Set(((A.profile && A.profile.interests) || []).map(intKey));
-    const body = att.err && !items ? `<p class="att-empty">${esc(t("att.err." + att.err))}</p>`
-      : !items ? `<p class="att-empty" role="status">${esc(t("att.loading"))}</p>`
-      : !items.length ? `<p class="att-empty">${esc(t("att.empty"))}</p>`
-      : `<ul class="att-grid">${items.map(a => attCardHTML(a, mine)).join("")}</ul>`;
-    return `<section class="pcard att-card" id="attendeesCard" aria-labelledby="attTitle">
-      <header class="pcard-h"><div><span class="pcard-k">${esc(t("att.kicker"))}</span><h2 class="pcard-t" id="attTitle">${esc(t("att.title").replace("{0}", evName))}</h2><div class="text-mute text-[14px]">${esc(t("att.lede"))}</div></div>${items ? `<span class="chip tabular">${svg("users")}${items.length}</span>` : ""}</header>
-      ${body}
-    </section>`;
+    const status = att.err && !items ? t("att.err." + att.err) : !items ? t("att.loading") : !items.length ? t("att.empty") : "";
+    return { kicker: t("att.kicker"), title: t("att.title").replace("{0}", evName), lede: t("att.lede"), count: items ? items.length : null, status, loading: !items && !att.err,
+      text: { connected: t("att.connected"), chat: t("att.chat"), accept: t("req.accept"), decline: t("req.decline"), pending: t("att.pending"), cancel: t("req.cancel"), connect: t("att.connect") },
+      items: (items || []).map(a => {
+        const n = personKey({ userId: a.userId }), name = apiTxt(a.name, 120), ints = Array.isArray(a.interests) ? a.interests.map(x => apiTxt(x, 60)).filter(Boolean) : [];
+        const common = ints.filter(x => mine.has(intKey(x))), rest = ints.filter(x => !mine.has(intKey(x))).slice(0, Math.max(0, 3 - common.length));
+        const sc = a.connection || {};
+        const state = isConn(n) ? "conn" : isInbound(n) ? "in" : isPending(n) ? "out"
+          : sc.status === "accepted" ? "conn" : sc.status === "pending" ? (sc.direction === "incoming" ? "in" : "out") : "none";
+        return { n, userId: a.userId, name, state, canChat: isConn(n), hue: hashStr(n) % 360, initials: String(a.initials || initialsOf(name)).slice(0, 3),
+          role: apiTxt(a.headline, 160) || t("att.noHeadline"), common: common.map(intLabel), rest: rest.map(intLabel),
+          why: common.length ? t(common.length === 1 ? "att.common1" : "att.commonN").replace("{0}", common.length) : "",
+          cancelAria: t("req.cancelAria").replace("{0}", name), connectAria: t("att.connectAria").replace("{0}", name) }; }) };
   }
   function connectAttendee(userId) {
     const ev = att.list && att.list.ev, a = att.list && att.list.items.find(x => x.userId === userId); if (!a) return;
@@ -2641,27 +2630,6 @@ export function bootKnetApp() {
         </div>`; }).join("")}</div>
         <p class="text-[12.5px] text-mute">Al remover una conexión, deja de aparecer en tu red y se cierra el chat. Tus XP no cambian y podrás volver a conectar cuando quieras.</p>`
       : `<div class="conn-empty">${svg("users")}<div><b>Aún no tienes conexiones</b><p class="text-mute text-[14px]">Envía solicitudes a tus matches sugeridos o conecta escaneando un QR.</p></div></div><div class="flex justify-end"><button type="button" class="btn btn-primary btn-sm" data-cgo>${svg("users")}Ver matches sugeridos</button></div>`}`;
-  }
-  /* Tarjetas compactas en grid fluido: las acciones nunca desbordan el ancho */
-  function connsInlineHTML() {
-    const list = A.connections.slice().reverse();
-    return `<article class="pcard" id="connsCard">
-      <header class="pcard-h"><div><span class="pcard-k">Tu red en el Summit</span><h2 class="pcard-t" tabindex="-1">Mis conexiones <span class="text-mute tabular">(${list.length})</span></h2></div></header>
-      ${inboundHTML()}${sentHTML()}
-      ${list.length ? `<ul class="cc-grid">${list.map(n => { const c = connInfo(n), ask = connAsk === n;
-        return `<li class="cc ${ask ? "ask" : ""}">
-          <div class="cc-top">
-            ${avProf(n, "conn-av cc-av", `--h:${hashStr(n) % 360}`, esc(c.initials), true)}
-            <div class="min-w-0"><div class="cc-name"><span>${esc(c.name)}</span>${c.aff ? `<span class="gf-aff">${c.aff}%</span>` : ""}</div><div class="cc-role">${esc(c.role)}</div></div>
-            ${ask ? "" : `<button type="button" class="cc-x" data-crm="${esc(n)}" aria-label="Remover a ${esc(c.name)}" title="Remover conexión">${svg("x")}</button>`}
-          </div>
-          <div class="cc-via">${svg(c.via.startsWith("QR") ? "qr" : "link")}<span>${esc(c.via)}</span></div>
-          ${ask ? `<div class="cc-ask"><span class="conn-q">¿Remover a ${esc(first(c.name))}?</span><div class="cc-acts"><button type="button" class="btn btn-ghost btn-sm" data-cno>Cancelar</button><button type="button" class="btn btn-sm conn-del" data-cyes="${esc(n)}">Sí, remover</button></div></div>`
-            : `<div class="cc-acts ${c.match ? "" : "one"}"><button type="button" class="btn btn-ghost btn-sm" data-cmsg="${esc(n)}">${svg("msg")}<span>Mensaje</span></button>${c.match ? `<button type="button" class="btn btn-ghost btn-sm" data-cprof="${esc(n)}">${svg("users")}<span>Ver perfil</span></button>` : ""}</div>`}
-        </li>`; }).join("")}</ul>
-        <p class="text-[12.5px] text-mute">Al remover una conexión, deja de aparecer en tu red y se cierra el chat. Tus XP no cambian y podrás volver a conectar cuando quieras.</p>`
-      : `<div class="conn-empty">${svg("users")}<div><b>Aún no tienes conexiones</b><p class="text-mute text-[14px]">Envía solicitudes a tus matches sugeridos o conecta escaneando un QR.</p></div></div><div class="flex justify-end"><button type="button" class="btn btn-primary btn-sm" data-cgo>${svg("users")}Ver matches sugeridos</button></div>`}
-    </article>`;
   }
   panel.addEventListener("click", (e) => {
     if (!$("#connsCard")) return; const t = e.target;
@@ -3751,21 +3719,25 @@ export function bootKnetApp() {
       <div class="red-cred-f"><span class="mono tabular">${n} por QR</span>${live ? act("qrcam", "", `${svg("qr")}Escanear QR`, "btn btn-ghost btn-sm") : act("qrscan", "", `${svg("qr")}Escanear QR`, "btn btn-ghost btn-sm")}</div>
     </article>`;
   }
-  function redChipsHTML() {
-    const d = IND[A.ind];
-    const pend = d.matches.filter(m => !isConn(m[5])); if (!pend.length) return "";
-    return `<div class="red-chips" aria-label="Accesos rápidos a tus matches">${pend.map(m => act("person", m[5], esc(m[1]), "red-chip")).join("")}</div>`;
-  }
-  function redMatchesHTML() {
+  /* Vista de «Mi red» (RedTab.jsx). El grafo (#networkCard, lienzo que anima startGraph) y la credencial QR (#qrCard,
+     que renuevan startQrTimer/paintQr) siguen siendo HTML del motor: React los recrea en cada publicación (renderId),
+     igual que hacía la plantilla. inboundHTML/sentHTML/matchActions se comparten con los modales de Mis conexiones y
+     del perfil. Acciones: data-act, data-crm/cyes/cno/cmsg/cprof/cgo, data-inacc/indec, data-attconn/attcancel, data-avprof. */
+  let redRender = 0;
+  const avData = (n, initials) => { const ph = A.people && A.people[n] && A.people[n].photo, label = t("dm.profile").replace("{0}", nm(n));
+    return { n, initials, label, photo: ph && /^https?:\/\//.test(ph) ? ph : null, hue: hashStr(n) % 360 }; };
+  function redView() {
     const d = IND[A.ind], pend = d.matches.filter(m => !isConn(m[5]));
-    return `<section class="red-sec" id="matchesCard" aria-labelledby="redMatchT">
-      <div class="red-sec-h"><h2 id="redMatchT" class="red-k">Matches sugeridos</h2><span class="red-link" style="border:0">Calculados con tu rol, industria, intereses y agenda</span></div>
-      ${!d.matches.length ? `<div class="conn-empty">${svg("users")}<div><b>Aún no hay matches en tu evento</b><p class="text-mute text-[14px]">KNET solo te sugiere asistentes reales. Cuando más personas se inscriban en tus eventos, verás aquí a quién te conviene conocer y por qué. Mientras tanto, escanea la credencial QR de quien conozcas en persona.</p><div class="flex flex-wrap gap-2" style="margin-top:10px">${act("goto", "eventos", `${svg("map")}Explorar eventos`)}</div></div></div>` : pend.length ? `<div class="red-mgrid">${pend.map(([ini, name, r, sc, why, n]) => { const i = d.matches.findIndex(m => m[5] === n); return `<article class="rm">
-        <div class="rm-top">${avProf(n, "avatar rm-av", `background:${avatarBg(i)}`, ini, true)}<div class="min-w-0 flex-1"><div class="rm-name">${name}</div><div class="rm-role">${r}</div></div><div class="rm-aff"><b class="tabular">${sc}%</b><span>Afinidad</span></div></div>
-        <p class="rm-why">${why}</p>
-        <div class="mcard-actions">${matchActions(n)}${act("person", n, "Detalle", "btn btn-ghost btn-sm")}</div>
-      </article>`; }).join("")}</div>` : `<div class="conn-empty">${svg("check")}<div><b>Ya conectaste con todos tus matches sugeridos</b><p class="text-mute text-[14px]">Te avisaremos cuando la IA encuentre a alguien nuevo con alta afinidad. Mientras tanto, puedes escanear credenciales para sumar contactos.</p></div></div>`}
-    </section>`;
+    return { head: headView("red"), renderId: ++redRender, scanAct: qrLiveMode() ? "qrcam" : "qrscan",
+      networkHTML: perfilParts().net, credHTML: redCredHTML(),
+      chips: pend.map(m => ({ n: m[5], name: m[1] })),
+      conns: { inboundHTML: inboundHTML(), sentHTML: sentHTML(),
+        items: A.connections.slice().reverse().map(n => { const c = connInfo(n);
+          return { n, name: c.name, first: first(c.name), aff: c.aff, role: c.role, via: c.via, viaQr: c.via.startsWith("QR"), match: c.match, ask: connAsk === n, av: avData(n, c.initials) }; }) },
+      matches: { any: d.matches.length > 0, items: pend.map(([ini, name, role, aff, why, n]) => {
+        const i = d.matches.findIndex(m => m[5] === n);
+        return { n, name, role, aff, why, bg: avatarBg(i), av: avData(n, ini), actionsHTML: matchActions(n) }; }) },
+      attendees: attendeesView() };
   }
   /* ---- QR dinámico real: con una cuenta sincronizada se muestra el token firmado de GET /api/me/qr-token
      (caduca en segundos, sirve una sola vez y se pide otro cada `refreshIn` s). Sin API, sin cuenta o con un
@@ -4171,7 +4143,7 @@ export function bootKnetApp() {
     concierge: () => "", // la pinta React (ConciergeTab.jsx, conciergeView())
     miseventos: () => isAdminMode() ? adminEventsHTML() : `<div class="me-seg" role="tablist" aria-label="Vista de Mis eventos"><button type="button" role="tab" class="me-seg-b" data-meview="mine" aria-selected="${meView === "mine"}">${svg("calendar")}Mis inscripciones y meetups</button><button type="button" role="tab" class="me-seg-b" data-meview="venue" aria-selected="${meView === "venue"}">${svg("layers")}Recinto</button><button type="button" role="tab" class="me-seg-b" data-meview="explore" aria-selected="${meView === "explore"}">${svg("map")}Explorar próximos eventos</button>${invSegHTML()}${isOrganizer() ? `<button type="button" role="tab" class="me-seg-b" id="orgTab" data-meview="creator" aria-selected="${meView === "creator"}">${svg("pen")}${t("org.tab")}</button>` : ""}</div>${meView === "creator" && isOrganizer() ? `<div class="stack">${org.html()}</div>` : meView === "explore" ? tabEventos() : meView === "invites" ? `<div class="stack">${invitesHTML()}</div>` : meView === "venue" ? `${myEvIds().length ? evDayBar("main") : ""}${venueHTML()}` : tabMisEventos()}`,
     agenda: () => "", // la pinta React (AgendaTab.jsx, agendaView())
-    red: () => { const P = perfilParts(); return `<div class="stack red-view"><div class="red-grid"><div class="stack">${P.net}${redChipsHTML()}</div><div class="stack">${redCredHTML()}${connsInlineHTML()}</div></div>${redMatchesHTML()}${attendeesHTML()}</div>`; },
+    red: () => "", // la pinta React (RedTab.jsx, redView())
     resumen: () => "" // la pinta React (DossierTab.jsx, dossierView())
   };
   let meView = "mine";

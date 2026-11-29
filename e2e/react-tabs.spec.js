@@ -23,8 +23,8 @@ test("Mi perfil y Misiones las pinta React y el motor no toca esos nodos; las de
   await page.evaluate(() => { location.hash = "#quests"; });
   await expect(page.locator('#appPanel [data-react-tab="quests"] .level-hero')).toBeVisible();
   await expect(page.locator("#engineTab")).toBeEmpty();
-  await page.evaluate(() => { location.hash = "#red"; }); // las pestañas sin migrar (#54) siguen en el motor
-  await expect(page.locator("#engineTab #connsCard")).toBeVisible();
+  await page.evaluate(() => { location.hash = "#miseventos"; }); // la pestaña sin migrar (#54) sigue en el motor
+  await expect(page.locator("#engineTab .me-seg")).toBeVisible();
   await expect(page.locator("#appPanel [data-react-tab]")).toHaveCount(0);
   await page.evaluate(() => { location.hash = "#perfil"; });
   await expect(reactTab(page)).toBeVisible();

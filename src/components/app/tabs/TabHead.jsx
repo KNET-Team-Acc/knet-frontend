@@ -3,10 +3,11 @@ import EngineHtml from "./EngineHtml";
 
 /**
  * Cabecera de una pestaña del panel (la misma que tabHead() del motor): tu avatar, nivel y XP, y el título.
- * Los clics (data-goprofile, data-avedit) los atiende el motor por delegación en #appPanel.
+ * Los clics (data-goprofile, data-avedit) los atiende el motor por delegación en #appPanel. `action` = botón propio de la
+ * pestaña junto al título (p. ej. «Escanear credencial» en Mi red).
  * Las frases van en un solo nodo de texto para que el traductor (src/lib/i18n) las reconozca.
  */
-export default function TabHead({ head, editAvatar }) {
+export default function TabHead({ head, editAvatar, action }) {
   const avatarBtn = (cls) => (
     <button type="button" className={cls} data-avedit="">
       <Icon name={head.hasAvatar ? "spark" : "users"} />
@@ -37,6 +38,7 @@ export default function TabHead({ head, editAvatar }) {
           <h1 className="th-t">{head.title}</h1>
           <p className="th-d">{head.desc}</p>
         </div>
+        {action || null}
         {editAvatar ? avatarBtn("btn btn-ghost btn-sm th-edit-desk") : null}
       </div>
     </header>
