@@ -25,7 +25,7 @@ import { AV_SKIN, AV_HAIRC, AV_OUT, AV_HAIR, AV_ACC, AV_XHAIR, AV_XACC, AV_GENDE
 import { SV_ASPECTS, SV_BEST, SV_FACES } from "@/data/survey.js";
 import { PDF_MAP, PDF_FONTS } from "@/data/pdf-fonts.js";
 import { publishView } from "@/state/engineStore.js";
-import { queueOp as queueOpIn, flushQueue, moveXp as moveXpIn, adoptServerAction as adoptServerActionIn, sha256, verifyChain } from "./sync-core.js";
+import { queueOp as queueOpIn, flushQueue, moveXp as moveXpIn, adoptServerAction as adoptServerActionIn, sha256, verifyChain, notifPayload, mergeNotifs, mergeChat } from "./sync-core.js";
 import { api, ApiError, isOffline, API_URL, getUserId, setUserId, apiEnabled, hasSession, sessionUserId, sessionEmail, clearSession, accountAvailable, onApiEvent, streamUrl, qrTokenExpiry } from "@/services/api.js";
 import qrcode from "qrcode-generator";
 import { createOrganizer } from "@/lib/engine/organizer.js";
@@ -1127,7 +1127,59 @@ export function bootKnetApp() {
     dm: (op) => sendDmOp(op),
     photo: (op) => sendPhoto(op),
     survey: (op) => sendSurvey(op),
+    // Persistencia del panel en el servidor (knet-backend#19); un backend sin estos endpoints (404) deja todo en local
+    notifs: () => sendNotifs(),
+    notifread: () => optionalOp(api.readNotifications()),
+    notifclear: () => optionalOp(api.clearNotifications()),
+    reward: (op) => sendReward(op),
   };
+  const optionalOp = (p) => p.then(() => "ok", (e) => { if (keepLocal(e)) return "ok"; throw e; });
+  /* Sube las notificaciones que aún no están en el servidor (una sola operación «notifs» en la cola: siempre
+     manda lo pendiente en ese momento). `ns` = el servidor las rechazó (400): no se reintentan. */
+  async function sendNotifs() {
+    const pend = (A.notifs || []).filter(n => !n.sv && !n.ns).slice(0, 40);
+    if (!pend.length) return "ok";
+    try { await api.saveNotifications(pend.map(notifPayload)); pend.forEach(n => { n.sv = true; }); save(); }
+    catch (e) {
+      if (keepLocal(e)) { apiLog("las notificaciones quedan solo en este navegador", e); return "ok"; }
+      if (e instanceof ApiError && e.status === 400) { pend.forEach(n => { n.ns = true; }); save(); apiLog("el servidor rechazó notificaciones; quedan solo en local", e); return "ok"; }
+      throw e;
+    }
+    return "ok";
+  }
+  /* Recompensa del avatar reclamada: 409 not_enough_xp (la XP aún no llegó al servidor) o 404 = queda en local */
+  async function sendReward(op) {
+    try { await api.claimReward(op.kind, op.rid); }
+    catch (e) { if (e instanceof ApiError && [404, 409].includes(e.status)) { apiLog(`la recompensa ${op.rid} queda solo en local`, e); return "ok"; } throw e; }
+    return "ok";
+  }
+  /* Recompensas reclamadas en la cuenta: se unen a las locales; las locales que el servidor no tiene se suben
+     una vez por carga (adoptRewards.tried) para no repetir un 409 en cada sync */
+  function adoptRewards(r) {
+    const tried = adoptRewards.tried ||= new Set();
+    const fr = (Array.isArray(r.frames) ? r.frames : []).filter(id => FRAMES.some(f => f.id === id));
+    const it = (Array.isArray(r.items) ? r.items : []).filter(id => AV_XHAIR.concat(AV_XACC).some(x => x[0] === id));
+    A.frames = uniq((A.frames || []).concat(fr)); A.items = uniq((A.items || []).concat(it));
+    A.frames.filter(id => !fr.includes(id)).map(id => ["frame", id]).concat(A.items.filter(id => !it.includes(id)).map(id => ["item", id]))
+      .forEach(([kind, id]) => { const k = kind + ":" + id; if (tried.has(k)) return; tried.add(k); queueOp({ t: "reward", id: k, kind, rid: id }); });
+  }
+  /* Mensaje del historial del Concierge del servidor → formato de A.chat (los textos se escapan; las sesiones
+     citadas se validan contra la agenda conocida) */
+  function chatFromServer(m) {
+    const text = String(m.content || "");
+    if (m.role === "user") return { who: "me", html: esc(text) };
+    const src = citedSessions(text, m.sources, null);
+    return { who: "ai", html: linkCites(aiHtml(text), src), ...(src.length ? { src } : {}) };
+  }
+  /* Primera vinculación: el chat que el navegador tenía sin cuenta sube a la cuenta (solo si allí está vacío; 409 =
+     ya tenía historial). Los mensajes subidos quedan con sid -1 y el próximo sync los cambia por los del servidor. */
+  async function importChat() {
+    if (!(A.chat || []).length || A.chat.some(m => m.sid != null)) return;
+    const list = A.chat.map(m => ({ role: m.who === "me" ? "user" : "assistant", content: plainText(m.html).slice(0, 2000) })).filter(m => m.content).slice(-40);
+    if (!list.length) return;
+    try { await api.importConcierge(list); A.chat.forEach(m => { if (m.sid == null) m.sid = -1; }); save(); }
+    catch (e) { if (isOffline(e)) throw e; apiLog("el chat del Concierge queda solo en este navegador", e); }
+  }
   /* Encuesta de satisfacción al servidor (knet-frontend#36): la ve el organizador en «Calificaciones».
      Un evento que el servidor no conoce o en el que no consta la inscripción (403/404) se queda solo en local. */
   async function sendSurvey(op) {
@@ -1155,6 +1207,10 @@ export function bootKnetApp() {
     if (A.photoLocal) queueOp({ t: "photo", id: "me" }); // foto elegida sin cuenta o sin conexión
     Object.entries(A.coffees || {}).forEach(([n, c]) => { if (isConn(n) && !c.sid && c.role !== "invitee") queueOp({ t: "coffee", id: n, state: c.status === "accepted" ? "accepted" : "proposed" }); });
     Object.entries(A.dms || {}).forEach(([n, list]) => { if (isConn(n)) list.filter(x => x.who === "me" && !x.sid).slice(-20).forEach(x => queueOp({ t: "dm", id: n + "|" + x.at, n, at: x.at })); });
+    if ((A.notifs || []).some(n => !n.sv)) queueOp({ t: "notifs", id: "all" }); // centro de notificaciones
+    (A.frames || []).forEach(id => queueOp({ t: "reward", id: "frame:" + id, kind: "frame", rid: id })); // recompensas del avatar
+    (A.items || []).forEach(id => queueOp({ t: "reward", id: "item:" + id, kind: "item", rid: id }));
+    await importChat(); // historial del Concierge
     await flushOutbox();
     A.apiLinked = true; save();
   }
@@ -1170,7 +1226,11 @@ export function bootKnetApp() {
           if (!A.apiLinked) await linkLocalToApi(); else await flushOutbox();
           // Cafés: opcional (un backend sin /api/me/coffees responde 404 y el resto del sync sigue)
           const optional = (p, what) => p.catch(e => { if (isOffline(e)) throw e; apiLog(`sin ${what} en el servidor`, e); return null; });
-          const [me, ms, ck, cn, ds, cf, ct] = await Promise.all([api.getMe(), api.listMissions(), api.listCheckins(), api.listConnections(), api.listDossiers(), optional(api.listCoffees(), "cafés"), optional(api.listContacts(A.ind), "contactos")]);
+          // Notificaciones, recompensas del avatar e historial del Concierge (knet-backend#19): nunca detienen el sync
+          // (sin backend o sin esos endpoints, el panel sigue con lo local)
+          const soft = (p, what) => p.catch(e => { apiLog(`sin ${what} en el servidor`, e); return null; });
+          const [me, ms, ck, cn, ds, cf, ct, nt, rw, cc] = await Promise.all([api.getMe(), api.listMissions(), api.listCheckins(), api.listConnections(), api.listDossiers(), optional(api.listCoffees(), "cafés"), optional(api.listContacts(A.ind), "contactos"),
+            soft(api.notifications(), "notificaciones"), soft(api.rewards(), "recompensas"), soft(api.concierge(), "historial del Concierge")]);
           applyServerUser(me.user); applyProfile();
           if (avatarPush) { avatarPush = false; const body = profileToApi(["avatar"]); if (body) api.updateMe(body).catch((e) => apiLog("no se pudo subir el avatar", e)); }
           const regs = uniq((me.registrations || []).map(id => EV_ALIAS[id] || id).filter(id => EVENTS.some(e => e.id === id)));
@@ -1199,6 +1259,9 @@ export function bootKnetApp() {
             if (real && A.inbound) delete A.inbound[n]; // aceptada (aquí o en otro dispositivo)
             adoptServerAction("conn:" + n, CONN_XP, local); if (!local) A.connections.push(n); });
           if (cf) mergeCoffees(cf.coffees);
+          if (nt) { A.notifs = mergeNotifs(A.notifs, nt.notifications); renderNotifCount(); if (!notifPanel.hidden) renderNotifPanel(); }
+          if (rw) adoptRewards(rw);
+          if (cc && !asking) A.chat = mergeChat(A.chat, cc.messages, chatFromServer);
           // Mensajes: solo los hilos con usuarios reales (los contactos del catálogo responden en local)
           const threads = [...connIndex].filter(([n, c]) => c.userId && c.status === "accepted" && A.connections.includes(n));
           const pages = await Promise.all(threads.map(([, c]) => optional(api.listMessages(c.id, { limit: 30 }), "mensajes")));
@@ -2214,7 +2277,7 @@ export function bootKnetApp() {
       const r = await api.aiChat({ message: q.slice(0, 1000), history, ...(sel ? { eventId: sel.ev, day: Math.max(0, sel.day) } : {}), lang: LANG });
       if (!r || !r.reply) return null;
       const text = String(r.reply), src = citedSessions(text, r.sources, sel);
-      return { html: linkCites(aiHtml(text), src), src };
+      return { html: linkCites(aiHtml(text), src), src, ids: r.messageIds || null };
     } catch (e) { aiFail("Concierge", e); return null; }
   }
   /* Sesiones que cita la respuesta: las `sources` del servidor (solo códigos válidos de sesiones conocidas) o,
@@ -2368,15 +2431,18 @@ export function bootKnetApp() {
   async function ask(q, shown) {
     q = String(q).trim(); shown = String(shown || q).trim(); const log = $("#chatLog"); if (!q || asking || !log) return; asking = true;
     const inForm = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest("#chatForm"));
-    A.chat.push({ who: "me", html: esc(shown) });
-    log.insertAdjacentHTML("beforeend", bubble(A.chat[A.chat.length - 1]));
+    const mine = { who: "me", html: esc(shown), at: Date.now() };
+    A.chat.push(mine);
+    log.insertAdjacentHTML("beforeend", bubble(mine));
     log.insertAdjacentHTML("beforeend", typingHTML());
     log.setAttribute("aria-busy", "true"); log.scrollTop = log.scrollHeight;
     setBusy("#chatForm input, #chatForm button, #chatPills button", true); // sin envíos dobles mientras responde
     let ans = await aiConcierge(shown);
     if (ans === null) { await sleep(650); const html = reply(q), src = citedSessions(plainText(html), null, myEvIds().length ? getSel("main") : null); ans = { html: linkCites(html, src), src }; }
     setBusy("#chatForm input, #chatForm button, #chatPills button", false);
-    const msg = { who: "ai", html: ans.html, ...(ans.src && ans.src.length ? { src: ans.src } : {}) };
+    const msg = { who: "ai", html: ans.html, at: Date.now(), ...(ans.src && ans.src.length ? { src: ans.src } : {}) };
+    // La IA del servidor guardó la pregunta y la respuesta en el historial de la cuenta: sid = su id allí
+    if (ans.ids && ans.ids.user && ans.ids.assistant) { mine.sid = ans.ids.user; msg.sid = ans.ids.assistant; }
     A.chat.push(msg); if (A.chat.length > 40) A.chat = A.chat.slice(-40); save();
     const ty = $("#typing"); if (ty) ty.outerHTML = bubble(msg);
     const l2 = $("#chatLog"); if (l2) { l2.removeAttribute("aria-busy"); l2.scrollTop = l2.scrollHeight; }
@@ -4313,6 +4379,8 @@ export function bootKnetApp() {
     ["coffee.updated", "connection.accepted"].forEach(t => on(t, liveSync));
     on("connection.request", onLiveRequest);
     on("connection.removed", onLiveRemoved);
+    on("notification.new", onLiveNotif);
+    on("notification.read", onLiveNotifRead);
     src.onerror = () => {
       if (es !== src || src.readyState !== 2) return; // CONNECTING: el navegador reintenta solo
       // Cerrada (401 por token caducado, backend sin stream…): reintento con espera creciente; getMe refresca el token
@@ -4604,6 +4672,20 @@ export function bootKnetApp() {
     A.notifs = [{ ...extra, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), type, title, sub, at: Date.now(), read: false }].concat(A.notifs || []).slice(0, 40);
     save(); renderNotifCount(); if (!notifPanel.hidden) renderNotifPanel();
     notifBtn.classList.remove("ring-it"); void notifBtn.offsetWidth; notifBtn.classList.add("ring-it");
+    syncNotifs();
+  }
+  /* Sube las notificaciones nuevas a la cuenta (agrupadas: varias seguidas van en una sola petición). Sin cuenta
+     no se encolan: linkLocalToApi() sube las pendientes al vincular. */
+  function syncNotifs() { clearTimeout(syncNotifs.t); syncNotifs.t = setTimeout(() => apiRun({ t: "notifs", id: "all" }, { localQueue: false }), 700); }
+  /* SSE: notificación creada en otra sesión de la cuenta, o leídas allí */
+  function onLiveNotif(d) {
+    const n = d && d.notification; if (!n || (A.notifs || []).some(x => x.id === n.id)) return;
+    A.notifs = mergeNotifs(A.notifs, [n], { partial: true }); save(); renderNotifCount(); if (!notifPanel.hidden) renderNotifPanel();
+    notifBtn.classList.remove("ring-it"); void notifBtn.offsetWidth; notifBtn.classList.add("ring-it");
+  }
+  function onLiveNotifRead(d) {
+    const ids = d && Array.isArray(d.ids) ? d.ids : null;
+    (A.notifs || []).forEach(n => { if (!ids || ids.includes(n.id)) n.read = true; }); save(); renderNotifCount(); if (!notifPanel.hidden) renderNotifPanel();
   }
   function scheduleSoon(key, se, ms) {
     A.notifDue = (A.notifDue || []).filter(d => d.key !== key).concat({ key, due: Date.now() + ms, title: `“${se[2]}” comienza en 10 minutos`, sub: `${se[3]} · ${se[1]} · ${se[0]}` });
@@ -4623,11 +4705,15 @@ export function bootKnetApp() {
         return `<button type="button" class="notif-item ${x.read ? "" : "new"} ${svDone ? "done" : ""}" ${target} style="--c:${T.c}"><span class="notif-ic">${x.type === "level" ? lvlBadge(lvl(), 30) : svg(svDone ? "check" : T.ic)}</span><span class="min-w-0"><span class="notif-t">${esc(x.title)}</span><span class="notif-s">${svDone ? t("notif.svDone") : esc(x.sub || "")}</span><span class="notif-a">${agoTxt(x.at)}</span></span></button>`; }).join("")
         : `<div class="notif-empty">${svg("check")}<span>No tienes notificaciones todavía. Aquí verás tus XP, subidas de nivel, conexiones y recordatorios de eventos.</span></div>`}</div>`;
   }
-  function openNotif() { closeLang(); renderNotifPanel(); notifPanel.hidden = false; notifBtn.setAttribute("aria-expanded", "true"); (A.notifs || []).forEach(x => x.read = true); save(); renderNotifCount(); }
+  function openNotif() {
+    closeLang(); renderNotifPanel(); notifPanel.hidden = false; notifBtn.setAttribute("aria-expanded", "true");
+    const unread = (A.notifs || []).filter(x => !x.read); unread.forEach(x => x.read = true); save(); renderNotifCount();
+    if (unread.some(x => x.sv)) apiRun({ t: "notifread", id: "all" }, { localQueue: false });
+  }
   function closeNotif() { if (notifPanel.hidden) return; notifPanel.hidden = true; notifBtn.setAttribute("aria-expanded", "false"); $$(".notif-item.new").forEach(e => e.classList.remove("new")); }
   notifBtn.addEventListener("click", (e) => { e.stopPropagation(); notifPanel.hidden ? openNotif() : closeNotif(); });
   notifPanel.addEventListener("click", (e) => {
-    if (e.target.closest("[data-nclear]")) { A.notifs = []; save(); renderNotifPanel(); renderNotifCount(); return; }
+    if (e.target.closest("[data-nclear]")) { const had = (A.notifs || []).some(x => x.sv); A.notifs = []; save(); renderNotifPanel(); renderNotifCount(); if (had) apiRun({ t: "notifclear", id: "all" }, { localQueue: false }); return; }
     const sv = e.target.closest("[data-nsurvey]");
     if (sv) { const hid = sv.dataset.nsurvey; closeNotif(); showTab("miseventos"); if ((A.history || []).some(h => h.id === hid)) openSurvey(hid); return; }
     const it = e.target.closest("[data-ngo]"); if (it) { closeNotif(); showTab(it.dataset.ngo); }
@@ -5257,6 +5343,7 @@ export function bootKnetApp() {
      - Login (o LinkedIn de una cuenta existente): manda el servidor (A.apiLinked = true); si al perfil le faltan
        datos, se completan en el formulario y solo se suben esos campos. */
   let authMode = "register", authBusy = false, liAvailable = false, liMode = null, pendingAccount = null;
+  let mailAvailable = false, resetToken = null; // correo de recuperación (knet-backend#19) y token del enlace #reset=
   let legalUpOpen = false, afterLegal = null;
   const LI_PENDING = "knet-li-pending";
   const sessionMatches = () => hasSession() && !!A.profile && A.accountId === sessionUserId();
@@ -5280,15 +5367,21 @@ export function bootKnetApp() {
       openAuth("login");
     });
   }
+  /* Modos: login | register | forgot (pedir el enlace por correo) | reset (contraseña nueva con el enlace #reset=) */
   function setAuthMode(mode) {
-    authMode = mode; const reg = mode === "register";
+    authMode = mode; const reg = mode === "register", fg = mode === "forgot", rs = mode === "reset", alt = fg || rs;
     $$("#m-auth [data-authtab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.authtab === mode)));
-    $("#authNameRow").hidden = !reg; $("#authPassHint").hidden = !reg;
-    $("#au-pass").setAttribute("autocomplete", reg ? "new-password" : "current-password");
+    $("#m-auth .auth-tabs").hidden = alt;
+    $("#authNameRow").hidden = !reg; $("#authPassHint").hidden = !(reg || rs);
+    $("#au-email").closest(".pf-field").hidden = rs; $("#au-pass").closest(".pf-field").hidden = fg;
+    $("#au-pass").setAttribute("autocomplete", reg || rs ? "new-password" : "current-password");
     $("#authLegal").innerHTML = reg ? legalChecks("au") : "";
-    $("#authSubmit").textContent = reg ? "Crear cuenta" : "Iniciar sesión";
-    $("#authTitle").textContent = reg ? "Crea tu cuenta KNET" : "Entra a tu cuenta KNET";
-    $("#authErr").hidden = true;
+    $("#authSubmit").textContent = reg ? "Crear cuenta" : fg ? t("auth.fgSend") : rs ? t("auth.rsSave") : "Iniciar sesión";
+    $("#authTitle").textContent = reg ? "Crea tu cuenta KNET" : fg ? t("auth.fgTitle") : rs ? t("auth.rsTitle") : "Entra a tu cuenta KNET";
+    $("#authSub").textContent = fg ? t("auth.fgSub") : rs ? t("auth.rsSub") : "Guarda tu perfil y tu progreso en todos tus dispositivos.";
+    const fb = $("#authForgot"); fb.textContent = t(alt ? "auth.back" : "auth.forgot"); fb.hidden = !(alt ? fg : mode === "login" && mailAvailable);
+    $("#m-auth [data-authlocal]").hidden = alt; $("#authLiRow").hidden = alt || !liAvailable;
+    $("#authErr").hidden = true; if (alt) $("#authNotice").hidden = true;
   }
   function openAuth(mode, notice) {
     setAuthMode(mode || authMode);
@@ -5297,7 +5390,8 @@ export function bootKnetApp() {
     $("#au-pass").value = ""; $("#authLiRow").hidden = !liAvailable;
     if ($("#m-auth").hidden) openModal("auth");
     setTimeout(() => { const first = [$("#au-name"), em, $("#au-pass")].find(el => el && !el.closest("[hidden]") && !el.value); (first || em).focus(); }, 60);
-    api.providers().then((p) => { liAvailable = !!p.linkedin; }).catch(() => { liAvailable = false; }).finally(() => { $("#authLiRow").hidden = !liAvailable; });
+    api.providers().then((p) => { liAvailable = !!p.linkedin; mailAvailable = !!p.email; }).catch(() => { liAvailable = false; mailAvailable = false; })
+      .finally(() => { const alt = authMode === "forgot" || authMode === "reset"; $("#authLiRow").hidden = alt || !liAvailable; if (!alt) $("#authForgot").hidden = !(authMode === "login" && mailAvailable); });
   }
   const closeAuth = () => { if (!$("#m-auth").hidden) closeModal($("#m-auth")); };
   function authErrorText(e) {
@@ -5307,17 +5401,20 @@ export function bootKnetApp() {
     if (code === "email_taken") return "Ya existe una cuenta con ese correo. Inicia sesión.";
     if (code === "rate_limited") return "Demasiados intentos. Espera unos minutos.";
     if (code === "validation_error") return "Revisa los datos del formulario.";
+    if (code === "invalid_token") return t("auth.badLink");
     return "No pudimos completar la operación. Inténtalo de nuevo.";
   }
   $("#m-auth").addEventListener("click", (e) => {
     const t = e.target.closest("[data-authtab]"); if (t) { setAuthMode(t.dataset.authtab); return; }
     if (e.target.closest("[data-authli]")) { closeAuth(); liMode = null; startConnect(); liMode = "oauth"; showLinkedInPermission(false); return; }
     if (e.target.closest("[data-authlocal]")) { closeAuth(); if (hasSaved()) resumeSession(); else startConnect(); }
+    if (e.target.closest("[data-authforgot]")) { resetToken = null; setAuthMode(authMode === "login" ? "forgot" : "login"); $("#au-email").focus(); }
   });
   $("#authForm").addEventListener("submit", async (e) => {
     e.preventDefault(); if (authBusy) return;
     const name = $("#au-name").value.trim(), email = $("#au-email").value.trim(), pass = $("#au-pass").value, reg = authMode === "register";
     const er = $("#authErr"), fail = (m, el) => { er.hidden = false; er.textContent = m; if (el) el.focus(); };
+    if (authMode === "forgot" || authMode === "reset") return submitRecovery(email, pass, fail);
     if (reg && name.length < 2) return fail("Escribe tu nombre.", $("#au-name"));
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("Escribe un correo válido.", $("#au-email"));
     if (!pass) return fail("Escribe tu contraseña.", $("#au-pass"));
@@ -5328,6 +5425,34 @@ export function bootKnetApp() {
     catch (err) { fail(authErrorText(err)); }
     finally { authBusy = false; btn.disabled = false; }
   });
+  /* Recuperar la contraseña: «forgot» pide el enlace (la respuesta es la misma exista o no la cuenta) y «reset»
+     guarda la nueva con el token del enlace; el servidor cierra todas las sesiones y se vuelve a iniciar sesión */
+  async function submitRecovery(email, pass, fail) {
+    const forgot = authMode === "forgot";
+    if (forgot && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("Escribe un correo válido.", $("#au-email"));
+    if (!forgot && pass.length < 8) return fail("La contraseña debe tener al menos 8 caracteres.", $("#au-pass"));
+    if (!forgot && !resetToken) { setAuthMode("forgot"); return fail(t("auth.badLink")); }
+    authBusy = true; const btn = $("#authSubmit"); btn.disabled = true; $("#authErr").hidden = true;
+    try {
+      if (forgot) { await api.forgotPassword(email); }
+      else { await api.resetPassword(resetToken, pass); resetToken = null; clearSession(); $("#au-pass").value = ""; setAuthMode("login"); }
+      const n = $("#authNotice"); n.hidden = false; n.textContent = t(forgot ? "auth.fgSent" : "auth.rsDone");
+      if (!forgot) $("#au-email").focus();
+    } catch (err) { fail(isOffline(err) && forgot ? t("auth.fgOff") : authErrorText(err)); }
+    finally { authBusy = false; btn.disabled = false; }
+  }
+  /* Enlaces del correo: #verify=<token> confirma el correo; #reset=<token> abre «Elige una contraseña nueva».
+     El token va en el fragmento (no llega a ningún servidor) y se quita de la barra de direcciones al leerlo. */
+  function mailLinkReturn() {
+    const m = /^#(verify|reset)=([A-Za-z0-9_-]{20,200})$/.exec(location.hash); if (!m) return false;
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+    if (!apiEnabled) return true;
+    if (m[1] === "reset") { resetToken = m[2]; openAuth("reset"); return true; }
+    api.verifyEmail(m[2])
+      .then(() => toast(`<b>${esc(t("auth.verified"))}</b><div class="text-[13px] text-mute">${esc(t("auth.verifiedSub"))}</div>`, "check"))
+      .catch((e) => toast(`<b>${esc(t(isOffline(e) ? "auth.verifyOff" : "auth.badLink"))}</b>`, "info"));
+    return true;
+  }
   async function doRegister(name, email, password) {
     const r = await api.signUp({ email, password, name, industry: A.profile ? A.ind : "tech", acceptLegal: true, legalVersion: LEGAL.version,
       consentDetails: { formulario: "Registro de cuenta KNET", casillas: [CHECK_TXT.terminos, CHECK_TXT.privacidad] } });
@@ -5335,6 +5460,7 @@ export function bootKnetApp() {
     logConsent({ tipo: "aceptacion", formulario: "Registro de cuenta KNET", metodo: "Casillas de verificación no premarcadas y clic en «Crear cuenta»", casillas: [CHECK_TXT.terminos, CHECK_TXT.privacidad], documentos: ["terminos", "privacidad"], titular: name },
       { savedOnServer: { id: r.consent && r.consent.id, hash: r.consent && r.consent.hash } });
     closeAuth();
+    if (r.verificationSent) setTimeout(() => toast(`<b>${esc(t("auth.verifySent"))}</b><div class="text-[13px] text-mute">${esc(t("auth.verifySentSub").replace("{0}", r.user.email))}</div>`, "msg"), 2200);
     if (A.profile && !A.accountId) { // ya tenía un perfil en este navegador: se vincula y se sube todo
       A.accountId = r.user.id; A.accountEmail = r.user.email; A.connected = true; A.apiLinked = false; save(); applyProfile(); syncFromApi();
       toast("<b>Cuenta creada</b><div class='text-[13px] text-mute'>Subimos tu perfil y tu progreso a tu cuenta KNET.</div>", "shield");
@@ -5501,10 +5627,10 @@ export function bootKnetApp() {
       if (isFirst) award(mut, EXP_XP, `Misión especial · ${e.name}`, "calendar"); else { mut(); save(); toast(`<b>${expDone ? "Te inscribiste en" : "Cambiaste a"} ${e.name}</b><div class="text-[13px] text-mute">${e.time} · ${e.where}</div>`, "calendar"); refresh(); }
       return; }
     if (a === "rwmore") { rwMore = !rwMore; refresh(); const t = $(rwMore ? "#rwMore" : "#rewardsCard"); if (t) { scrollToEl(t); if (rwMore) flash(t); } return; }
-    if (a === "itemclaim") { const it = AV_XHAIR.concat(AV_XACC).find(x => x[0] === v); if (!it || A.xp < it[2] || ownsItem(v)) return; A.items = (A.items || []).concat(v); save(); toast(`<b>¡Recompensa reclamada!</b><div class="text-[13px] text-mute">${it[1]} ya está disponible para tu avatar.</div>`, "trophy"); refresh(); return; }
+    if (a === "itemclaim") { const it = AV_XHAIR.concat(AV_XACC).find(x => x[0] === v); if (!it || A.xp < it[2] || ownsItem(v)) return; A.items = (A.items || []).concat(v); save(); apiRun({ t: "reward", id: "item:" + v, kind: "item", rid: v }); toast(`<b>¡Recompensa reclamada!</b><div class="text-[13px] text-mute">${it[1]} ya está disponible para tu avatar.</div>`, "trophy"); refresh(); return; }
     if (a === "itemon") { if (!ownsItem(v)) return; if (!A.avatar) { toast("<b>Primero crea tu avatar</b><div class='text-[13px] text-mute'>Luego podrás usar tus recompensas.</div>", "users"); openAvatar(); return; } const isHair = AV_XHAIR.some(h => h[0] === v); A.avatar = { ...A.avatar, [isHair ? "hair" : "acc"]: v }; save(); apiPatchProfile(["avatar"]); toast(`<b>${(AV_XHAIR.concat(AV_XACC).find(x => x[0] === v) || [])[1]} equipado</b>`, "star"); refresh(); return; }
     if (a === "itemoff") { if (!A.avatar) return; const isHair = AV_XHAIR.some(h => h[0] === v); A.avatar = { ...A.avatar, [isHair ? "hair" : "acc"]: isHair ? AV_HAIR[A.avatar.gender][0][0] : "ninguno" }; save(); apiPatchProfile(["avatar"]); refresh(); return; }
-    if (a === "frameclaim") { const f = FRAMES.find(x => x.id === v); if (!f || A.xp < f.xp) return; A.frames = (A.frames || []).concat(v); A.frame = v; save(); apiPatchProfile(["avatar"]); toast(`<b>¡Recompensa reclamada!</b><div class="text-[13px] text-mute">${f.name} ya está en tu avatar.</div>`, "trophy"); refresh(); const c = $("#rewardsCard"); if (c) flash(c); return; }
+    if (a === "frameclaim") { const f = FRAMES.find(x => x.id === v); if (!f || A.xp < f.xp) return; A.frames = (A.frames || []).concat(v); A.frame = v; save(); apiPatchProfile(["avatar"]); apiRun({ t: "reward", id: "frame:" + v, kind: "frame", rid: v }); toast(`<b>¡Recompensa reclamada!</b><div class="text-[13px] text-mute">${f.name} ya está en tu avatar.</div>`, "trophy"); refresh(); const c = $("#rewardsCard"); if (c) flash(c); return; }
     if (a === "frameon") { A.frame = v; save(); apiPatchProfile(["avatar"]); toast(`<b>Marco equipado</b>`, "star"); refresh(); return; }
     if (a === "frameoff") { A.frame = null; save(); apiPatchProfile(["avatar"]); refresh(); return; }
     if (a === "complete") { const m = missionPool().find(x => x.id === v); if (!m || A.done.includes(v)) return; award(() => A.done.push(v), m.xp, `Misión completada · ${m.title}`); apiRun({ t: "mission", id: v }); return; }
@@ -5603,10 +5729,11 @@ export function bootKnetApp() {
   $("#m-res").addEventListener("change", panelChange);
   $("#m-perm").addEventListener("change", panelChange);
   panel.addEventListener("submit", (e) => { if (e.target.id !== "chatForm") return; e.preventDefault(); const inp = $("#chatIn"); const q = inp.value; inp.value = ""; ask(q); });
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => { if (!mailLinkReturn()) route(); }); // enlace del correo abierto con la app ya cargada
   applyLang();
   window.addEventListener("resize", fitNav);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitNav);
+  mailLinkReturn(); // enlaces del correo (#verify=… / #reset=…): antes de leer el hash como pestaña
   (function init() { const h = location.hash.slice(1); if (LEGAL_IDS.includes(h)) { renderHeader(); openLegal(h); return; } if (TAB_IDS.includes(h)) { if (A.connected) showTab(h); else openEntry(h); } else renderHeader(); })();
   authReturn(); // vuelta del OAuth de LinkedIn (?knet_auth=…)
 

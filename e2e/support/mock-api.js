@@ -37,6 +37,11 @@ export async function installMockApi(page, opts = {}) {
     deleteMode: "ok",
     missionXp: null,          // XP que suma el servidor por misión (null = 50)
     user: seedUser(opts.user),
+    // Persistencia del panel (knet-backend#19): opts.notifications / opts.rewards / opts.chat = lo que ya tiene la cuenta
+    notifs: (opts.notifications || []).map((n) => ({ ...n })),
+    rewards: (opts.rewards || []).map((r) => ({ ...r })), // [{ kind: "frame" | "item", id }]
+    chat: (opts.chat || []).map((m) => ({ ...m })),
+    mail: [],                  // { kind: "forgot" | "reset" | "verify", value }
     missions: new Map(),     // code → xp
     checkins: new Set(),
     registrations: new Set(opts.registrations || ["and"]),
@@ -172,7 +177,17 @@ export async function installMockApi(page, opts = {}) {
     const me = () => ({ user: state.user, stats: {}, registrations: [...state.registrations] });
 
     // Autenticación
-    if (path === "/api/auth/providers") return json(200, { password: true, linkedin: false, legalVersion: "1.2" });
+    if (path === "/api/auth/providers") return json(200, { password: true, linkedin: false, email: !!opts.email, legalVersion: "1.2" });
+    // Correo (knet-backend#19): opts.email = hay proveedor. Tokens válidos: "reset-ok-…" y "verify-ok-…"
+    if (path === "/api/auth/forgot" && method === "POST") { state.mail.push({ kind: "forgot", value: body.email }); return json(202, { sent: true }); }
+    if (path === "/api/auth/reset" && method === "POST") {
+      if (!String(body.token).startsWith("reset-ok-")) return json(400, { error: "invalid_token", message: "El enlace no es válido" });
+      state.mail.push({ kind: "reset", value: body.password }); return json(200, { reset: true });
+    }
+    if (path === "/api/auth/verify" && method === "POST") {
+      if (!String(body.token).startsWith("verify-ok-")) return json(400, { error: "invalid_token", message: "El enlace no es válido" });
+      state.mail.push({ kind: "verify", value: body.token }); state.user.emailVerified = true; return json(200, { verified: true, user: state.user });
+    }
     if (path === "/api/auth/register" && method === "POST") {
       state.user = seedUser({ email: body.email, name: body.name, role: "", seniority: "", interests: [], company: "", location: "" });
       const c = { id: state.consents.length + 1, type: "aceptacion", hash: `h${state.consents.length + 1}` };
@@ -386,6 +401,28 @@ export async function installMockApi(page, opts = {}) {
       return json(200, { me: { id: USER_ID, graphRole: state.user.graphRole ?? null }, nodes, edges: opts.network.edges });
     }
     if (path === "/api/me/stream") return json(404, { error: "not_found" });
+    // Persistencia del panel (knet-backend#19)
+    if (path === "/api/me/notifications" && method === "GET") return json(200, { notifications: [...state.notifs].sort((a, b) => b.at - a.at), unread: state.notifs.filter((n) => !n.read).length });
+    if (path === "/api/me/notifications" && method === "POST") {
+      let created = 0;
+      for (const n of body.items) if (!state.notifs.some((x) => x.id === n.id)) { state.notifs.push({ sub: "", data: {}, read: false, ...n, at: n.at || Date.now() }); created++; }
+      return json(created ? 201 : 200, { created });
+    }
+    if (path === "/api/me/notifications/read" && method === "POST") { state.notifs.forEach((n) => { if (!body || !body.ids || body.ids.includes(n.id)) n.read = true; }); return json(200, { updated: 1 }); }
+    if (path === "/api/me/notifications" && method === "DELETE") { const deleted = state.notifs.length; state.notifs = []; return json(200, { deleted }); }
+    const owned = () => ({ frames: state.rewards.filter((r) => r.kind === "frame").map((r) => r.id), items: state.rewards.filter((r) => r.kind === "item").map((r) => r.id) });
+    if (path === "/api/me/rewards" && method === "GET") return json(200, { ...owned(), catalog: {} });
+    if (path === "/api/me/rewards" && method === "POST") {
+      const had = state.rewards.some((r) => r.kind === body.kind && r.id === body.id);
+      if (!had) state.rewards.push({ kind: body.kind, id: body.id });
+      return json(had ? 200 : 201, { created: !had, ...owned() });
+    }
+    if (path === "/api/me/concierge" && method === "GET") return json(200, { messages: state.chat });
+    if (path === "/api/me/concierge" && method === "POST") {
+      if (state.chat.length) return json(409, { error: "history_exists", message: "Ya hay un historial" });
+      body.messages.forEach((m) => state.chat.push({ id: state.chat.length + 1, ...m, sources: [], eventId: null, at: new Date().toISOString() }));
+      return json(201, { saved: body.messages.length });
+    }
     if (path === "/api/me/dossiers" && method === "GET") return json(200, { dossiers: [] });
     if (path.startsWith("/api/me/dossiers/") && method === "POST") return json(201, { dossier: { content: body } });
     if (path.startsWith("/api/ai/")) return json(503, { error: "ai_unavailable", message: "Sin IA en las pruebas" });

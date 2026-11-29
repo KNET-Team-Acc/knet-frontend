@@ -1,6 +1,7 @@
 /**
  * Cuenta KNET: iniciar sesión o crear cuenta con correo y contraseña, o continuar con LinkedIn.
  * El motor (src/lib/engine/knetApp.js) cambia de pestaña, inserta las casillas legales y envía el formulario.
+ * Modos del motor: login, register, forgot (enlace de recuperación por correo) y reset (contraseña nueva con #reset=).
  */
 export default function AuthModal() {
   return (
@@ -44,6 +45,8 @@ export default function AuthModal() {
           <p className="pf-err" id="authErr" role="alert" hidden />
           <button type="submit" className="btn btn-primary" id="authSubmit">Iniciar sesión</button>
         </form>
+        {/* «¿Olvidaste tu contraseña?» / «Volver a iniciar sesión»: el motor pone el texto (claves auth.* de I18N) */}
+        <button type="button" className="auth-local auth-forgot" id="authForgot" data-authforgot="" hidden />
         <div id="authLiRow" hidden>
           <div className="auth-or"><span>o</span></div>
           <button type="button" className="btn btn-ghost auth-li" data-authli="">

@@ -446,7 +446,8 @@ El build es estático (`dist/`). Para producción:
 - [x] Panel de creador de eventos para organizadores (multievento).
 - [x] Pruebas end-to-end (Playwright), CI y despliegue continuo en Vercel.
 - [x] Pruebas unitarias (Vitest) del cliente de la API, la cola offline, la XP híbrida y la cadena de consentimientos, en el CI.
-- [ ] Guardar en el servidor el chat del Concierge, las notificaciones y las recompensas del avatar.
+- [x] Guardar en el servidor el chat del Concierge, las notificaciones y las recompensas del avatar, con respaldo local (knet-backend#19).
+- [x] Recuperar la contraseña por correo y confirmar el correo con el enlace (`#reset=` / `#verify=`).
 
 ---
 

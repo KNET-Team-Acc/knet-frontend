@@ -176,6 +176,11 @@ export const api = {
   signUp: (body) => request("POST", "/api/auth/register", body, { auth: false }).then(adoptSession),
   login: (email, password) => request("POST", "/api/auth/login", { email, password }, { auth: false }).then(adoptSession),
   exchange: (code) => request("POST", "/api/auth/exchange", { code }, { auth: false }).then(adoptSession),
+  // Correo (knet-backend#19): recuperar contraseña y confirmar el correo con el enlace que llega por correo
+  forgotPassword: (email) => request("POST", "/api/auth/forgot", { email }, { auth: false }),
+  resetPassword: (token, password) => request("POST", "/api/auth/reset", { token, password }, { auth: false }),
+  verifyEmail: (token) => request("POST", "/api/auth/verify", { token }, { auth: false }),
+  resendVerification: () => request("POST", "/api/auth/verify/resend", {}),
   /** Revoca el refresh token en el servidor (si responde) y borra la sesión local siempre */
   logout: async () => {
     const s = session;
@@ -236,6 +241,17 @@ export const api = {
   aiChat: (body) => request("POST", "/api/ai/chat", body, { timeout: AI_TIMEOUT_MS }),
   aiSimulate: (body) => request("POST", "/api/ai/simulate", body, { timeout: AI_TIMEOUT_MS }),
   aiDossier: (body) => request("POST", "/api/ai/dossier", body, { timeout: AI_TIMEOUT_MS }),
+
+  // Persistencia del panel (knet-backend#19): historial del Concierge, notificaciones y recompensas del avatar
+  concierge: (limit = 40) => request("GET", `/api/me/concierge?limit=${Number(limit) || 40}`),
+  importConcierge: (messages) => request("POST", "/api/me/concierge", { messages }),
+  clearConcierge: () => request("DELETE", "/api/me/concierge"),
+  notifications: (limit = 40) => request("GET", `/api/me/notifications?limit=${Number(limit) || 40}`),
+  saveNotifications: (items) => request("POST", "/api/me/notifications", { items }),
+  readNotifications: (ids) => request("POST", "/api/me/notifications/read", ids ? { ids } : {}),
+  clearNotifications: () => request("DELETE", "/api/me/notifications"),
+  rewards: () => request("GET", "/api/me/rewards"),
+  claimReward: (kind, id) => request("POST", "/api/me/rewards", { kind, id }),
 
   // Dossiers
   listDossiers: () => request("GET", "/api/me/dossiers"),
