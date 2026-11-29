@@ -20,7 +20,7 @@ test("XP híbrida: una misión hecha offline y confirmada online no suma dos vec
   const gained = A.xp - 100;
   expect(gained).toBeGreaterThan(0);
   expect(A.xpLocal).toBe(100 + gained);
-  expect(A.outbox.map((o) => `${o.t}:${o.id}`)).toEqual([`mission:${code}`]);
+  expect(A.outbox.filter((o) => o.t !== "notifs").map((o) => `${o.t}:${o.id}`)).toEqual([`mission:${code}`]);
 
   api.missionXp = gained; // el servidor usa el mismo catálogo de misiones que el frontend
   await goOnline(page, api);
@@ -57,7 +57,8 @@ test("offline: las acciones se encolan en A.outbox y se reenvían en orden", asy
   const m2 = await page.locator('[data-act="complete"]').nth(0).getAttribute("data-v");
   await page.locator('[data-act="complete"]').nth(0).click();
 
-  expect((await engineState(page)).outbox.map((o) => `${o.t}:${o.id}`)).toEqual([`mission:${m1}`, `checkin:${ses}`, `mission:${m2}`]);
+  // (sin red, las notificaciones de esas acciones también esperan en la cola: operación «notifs», knet-backend#19)
+  expect((await engineState(page)).outbox.filter((o) => o.t !== "notifs").map((o) => `${o.t}:${o.id}`)).toEqual([`mission:${m1}`, `checkin:${ses}`, `mission:${m2}`]);
 
   const start = api.log.length;
   await goOnline(page, api);

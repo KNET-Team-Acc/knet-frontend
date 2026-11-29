@@ -5,7 +5,7 @@ import { TEAM } from "@/data/team.js";
 import { P } from "@/data/icons.js";
 import { IND, OBJ, IND_INTERESTS, SENIORITY } from "@/data/industries.js";
 import { LEVELS, LVL_META, BADGES, XPS, ACTIONS, COMMON_M, FRAMES, GROUP_M, EXPS } from "@/data/gamification.js";
-import { AI_ANS, INSIGHTS, STEP_C, SRC_INFO, G_ROLES, G_ROLE_API, G_ROLE_UI, G_SHAPE, G_SING, G_SUGGEST, G_WHY, HX_TYPE, TAG_IDEA, SUM_INFO } from "@/data/insights.js";
+import { INSIGHTS, STEP_C, SRC_INFO, G_ROLES, G_ROLE_API, G_ROLE_UI, G_SHAPE, G_SING, G_SUGGEST, G_WHY, HX_TYPE, TAG_IDEA, SUM_INFO } from "@/data/insights.js";
 import { SCENES, VENUES, GROUND } from "@/data/venues.js";
 import { EVENTS, EV_DAYS, MAIN_EV, EV_ALIAS, COL_OUTLINE, CO_CITIES, EV_INFO, NE_TYPES, NE_CITIES } from "@/data/events.js";
 
@@ -25,6 +25,8 @@ import { AV_SKIN, AV_HAIRC, AV_OUT, AV_HAIR, AV_ACC, AV_XHAIR, AV_XACC, AV_GENDE
 import { SV_ASPECTS, SV_BEST, SV_FACES } from "@/data/survey.js";
 import { PDF_MAP, PDF_FONTS } from "@/data/pdf-fonts.js";
 import { publishView } from "@/state/engineStore.js";
+import { lvlBadge } from "@/lib/engine/badge.js";
+import { toast as toastIn } from "@/lib/ui/toast.js";
 import { queueOp as queueOpIn, flushQueue, moveXp as moveXpIn, adoptServerAction as adoptServerActionIn, sha256, verifyChain, notifPayload, mergeNotifs, mergeChat } from "./sync-core.js";
 import { api, ApiError, isOffline, API_URL, getUserId, setUserId, apiEnabled, hasSession, sessionUserId, sessionEmail, clearSession, accountAvailable, onApiEvent, streamUrl, qrTokenExpiry } from "@/services/api.js";
 import qrcode from "qrcode-generator";
@@ -75,276 +77,17 @@ export function bootKnetApp() {
   }
 
   /* ---------- Toasts ---------- */
-  const toast = (html, icon = "check") => {
-    const t = document.createElement("div"); t.className = "toast";
-    t.innerHTML = `<span class="ico-tile" style="width:32px;height:32px;border-radius:10px;background:rgba(16,185,129,.18);color:var(--t-emerald)">${svg(icon)}</span><div>${html}</div>`;
-    $("#toasts").appendChild(t);
-    setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 320); }, 2800);
-  };
+  const toast = toastIn; // src/lib/ui/toast.js (también lo usan los componentes React de la landing)
 
   /* ---------- Data ---------- */
   
   
   
-  /* Insignias de nivel estilo videojuego: escudo con material por rango, estrella central, alas y cinta en los rangos altos */
-  
-  let lbN = 0;
-  const starPts = (cx, cy, R, r) => Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r : R; return `${(cx + Math.cos(a) * rr).toFixed(2)},${(cy + Math.sin(a) * rr).toFixed(2)}`; }).join(" ");
-  function lvlBadge(n, size = 48, locked = false) {
-    const k = Math.min(Math.max(n, 1), LVL_META.length), m = LVL_META[k - 1], id = "lb" + (lbN++);
-    const SH = "M50 12 L77 21 Q80 49 72 65 Q63 81 50 89 Q37 81 28 65 Q20 49 23 21 Z";
-    const g = (gid, [c1, c2], vert) => `<linearGradient id="${id}${gid}" x1="0" y1="0" x2="${vert ? 0 : 1}" y2="1"><stop stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient>`;
-    const feathers = (side) => [[48, 31, 30], [32, 36, 27], [16, 42, 23], [2, 48, 19]].map(([ang, ay, len]) => { const ax = side < 0 ? 33 : 67;
-      return `<ellipse cx="${ax + side * len * .5}" cy="${ay}" rx="${len * .52}" ry="4.4" transform="rotate(${side < 0 ? ang : -ang} ${ax} ${ay})" fill="url(#${id}w)" stroke="rgba(10,7,16,.35)" stroke-width=".8"/>`; }).reverse().join("");
-    const st = starPts(50, 49, 15.5, 6.6), half = starPts(50, 49, 15.5, 6.6).split(" ");
-    const facets = half.filter((_, i) => i % 2 === 0).map((pt, i) => { const [x, y] = pt.split(","); const nx = half[(i * 2 + 1) % 10].split(","); return `<path d="M50 49 L${x} ${y} L${nx[0]} ${nx[1]} Z" fill="rgba(0,0,0,.18)"/>`; }).join("");
-    return `<svg viewBox="0 0 100 100" width="${size}" height="${size}" class="lvl-badge ${locked ? "locked" : ""}" role="img" aria-label="Insignia de nivel ${k}: ${LEVELS[k - 1]}">
-      <defs>${g("f", m.face)}${g("r", m.rim)}${g("s", m.star, true)}${m.wings ? g("w", m.wings) : ""}${m.ribbon ? g("b", m.ribbon, true) : ""}
-        <linearGradient id="${id}h" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".38"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
-        <clipPath id="${id}c"><path d="${SH}" transform="translate(50 50) scale(.84) translate(-50 -50)"/></clipPath>
-        ${m.glow ? `<radialGradient id="${id}g"><stop stop-color="${m.glow}" stop-opacity=".55"/><stop offset="1" stop-color="${m.glow}" stop-opacity="0"/></radialGradient>` : ""}</defs>
-      ${m.glow ? `<circle cx="50" cy="50" r="46" fill="url(#${id}g)"/>` : ""}
-      ${m.ribbon ? `<path d="M38 70 L62 70 L62 99 L50 92 L38 99 Z" fill="url(#${id}b)" stroke="${m.rim[1]}" stroke-width="1.5" stroke-linejoin="round"/><path d="M38 91 L50 84 L62 91" fill="none" stroke="${m.rim[0]}" stroke-width="2"/>` : ""}
-      ${m.wings ? `<g>${feathers(-1)}${feathers(1)}</g>` : ""}
-      ${m.side ? `<path d="M23 50 L15 56 L25 59 Z M77 50 L85 56 L75 59 Z" fill="url(#${id}r)" stroke="rgba(10,7,16,.4)" stroke-width=".8"/>` : ""}
-      ${m.spike ? `<path d="M50 3 L56 13 L44 13 Z" fill="url(#${id}r)" stroke="rgba(10,7,16,.4)" stroke-width=".8"/>` : ""}
-      <path d="${SH}" fill="url(#${id}r)" stroke="rgba(10,7,16,.55)" stroke-width="1.2"/>
-      <g clip-path="url(#${id}c)">
-        <rect width="100" height="100" fill="url(#${id}f)"/>
-        ${m.grain ? `<g fill="none" stroke="rgba(0,0,0,.18)" stroke-width="1.1"><path d="M30 24 Q38 40 32 58 Q28 72 36 84"/><path d="M62 18 Q56 34 64 48 Q72 62 62 82"/><ellipse cx="66" cy="62" rx="5" ry="8"/><path d="M44 18 Q48 30 44 40"/></g>` : ""}
-        <rect x="50" width="50" height="100" fill="rgba(0,0,0,.16)"/>
-        <rect width="100" height="100" fill="url(#${id}h)"/>
-      </g>
-      ${m.ring ? `<circle cx="50" cy="49" r="16.5" fill="none" stroke="url(#${id}s)" stroke-width="2.6"/>` : ""}
-      <polygon points="${st}" fill="url(#${id}s)" stroke="rgba(10,7,16,.45)" stroke-width="1" stroke-linejoin="round"/>${facets}
-      ${m.gems ? `<path d="M50 9 L53 13 L50 17 L47 13 Z M26 64 L29 67 L26 70 L23 67 Z M74 64 L77 67 L74 70 L71 67 Z" fill="#9DB4FF" stroke="#fff" stroke-width=".7"/>` : ""}
-    </svg>`;
-  }
+  /* Insignias de nivel: src/lib/engine/badge.js (lvlBadge) */
   
 
-  /* ---------- 4 Experiences ---------- */
-  
-  const stageHTML = {
-    onb: () => `
-      <div class="flex items-center justify-between gap-3 flex-wrap"><span class="chip chip-cyan">${svg("link")}Paso 1 de 3 · Perfil</span><span class="mono text-[12px] text-mute">linkedin-mcp · profile.read</span></div>
-      <div class="grid md:grid-cols-[1fr_auto_1fr] gap-4 items-center">
-        <div class="lm-card rounded-2xl p-5 bg-white/[.04] border border-white/10">
-          <div class="lm-cover" aria-hidden="true"></div><div class="flex gap-3 items-center"><div class="lm-av" aria-hidden="true"><svg viewBox="0 0 64 64" width="56" height="56"><defs><linearGradient id="lmBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C77DFF"/><stop offset="1" stop-color="#5B1FA6"/></linearGradient><clipPath id="lmClip"><circle cx="32" cy="32" r="32"/></clipPath></defs><g clip-path="url(#lmClip)"><rect width="64" height="64" fill="url(#lmBg)"/><path d="M17 33c0-12 6-20 15-20s15 8 15 20v14H17z" fill="#2B1630"/><path d="M27 41h10v8H27z" fill="#D9A07F"/><path d="M8 64c2-11 11-16 24-16s22 5 24 16z" fill="#2E1550"/><path d="M26 48l6 9 6-9" fill="#F5F1FA"/><ellipse cx="32" cy="31" rx="10" ry="12" fill="#E8B796"/><path d="M21 30c1-10 6-14 12-14 6 0 10 4 11 11-5-1-9-4-11-8-2 5-6 9-12 11z" fill="#2B1630"/><circle cx="28" cy="32" r="1.2" fill="#2B1630"/><circle cx="36" cy="32" r="1.2" fill="#2B1630"/><path d="M29.5 37.5c1.6 1.2 3.4 1.2 5 0" stroke="#A0524B" stroke-width="1.3" fill="none" stroke-linecap="round"/></g></svg><span class="lm-in">in</span></div><div><div class="font-semibold flex items-center gap-1.5">Tu nombre<span class="lm-ok" aria-label="Perfil verificado">${svg("check")}</span></div><div class="text-mute text-[13px]">Tu cargo en tu empresa</div></div></div>
-          <div class="mt-4 grid gap-1.5 text-[13px] text-mute"><div class="h-2 rounded bg-white/10 w-11/12"></div><div class="h-2 rounded bg-white/10 w-9/12"></div><div class="h-2 rounded bg-white/10 w-10/12"></div></div>
-          <div class="flex flex-wrap gap-1.5 mt-4"><span class="chip">Kubernetes</span><span class="chip">ML Ops</span><span class="chip">Liderazgo</span></div>
-        </div>
-        <div class="flex md:flex-col items-center justify-center gap-2 text-accentsoft"><span class="mono text-[11px] text-mute">MCP</span><span class="ico" style="width:28px;height:28px">${svg("arrow")}</span></div>
-        <div class="grid gap-2">
-          <div class="field"><span class="text-mute">Rol</span><b>VP de Plataforma</b></div>
-          <div class="field"><span class="text-mute">Industria</span><b>Retail</b></div>
-          <div class="field"><span class="text-mute">Seniority</span><b>Directivo</b></div>
-          <div class="field"><span class="text-mute">Intereses</span><b>Agentes · RAG · Datos</b></div>
-        </div>
-      </div>
-      <div class="rounded-2xl p-4 flex gap-3 items-start" style="background:rgba(16,185,129,.07);border:1px solid rgba(16,185,129,.3)"><span class="ico" style="color:var(--t-emerald)">${svg("check")}</span><div class="text-[14px]"><b>Perfil listo en 2,1 s.</b> <span class="text-mute">4 campos autorizados, 0 escritos a mano. La red de contactos quedó sin compartir por decisión del asistente.</span></div></div>`,
-    gam: () => `
-      <div class="flex items-center justify-between gap-3 flex-wrap"><span class="chip chip-emerald">${svg("trophy")}Quest Profile</span><span class="mono text-[12px] text-mute">Temporada: Summit 2026</span></div>
-      <div class="grid sm:grid-cols-[auto_1fr] gap-5 items-center">
-        <div class="relative mx-auto" style="width:132px;height:132px">
-          <svg viewBox="0 0 120 120" width="132" height="132" aria-hidden="true"><circle cx="60" cy="60" r="52" stroke="rgba(255,255,255,.08)" stroke-width="10" fill="none"/><circle cx="60" cy="60" r="52" stroke="url(#rg)" stroke-width="10" fill="none" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="117.6" transform="rotate(-90 60 60)"/><defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#10B981"/><stop offset="1" stop-color="#3D6BFF"/></linearGradient></defs></svg>
-          <div class="absolute inset-0 grid place-items-center text-center"><div><div class="font-display font-extrabold text-3xl">4</div><div class="mono text-[11px] text-mute">NIVEL</div></div></div>
-        </div>
-        <div class="grid gap-2 min-w-0">
-          <div class="flex justify-between"><span class="font-semibold">Nivel 4 · Arquitecto</span><span class="mono text-[color:var(--t-emerald)] tabular">1.640 / 2.000 XP</span></div>
-          <div class="mission done"><span class="ico-tile" style="width:40px;height:40px;background:rgba(16,185,129,.18);color:var(--t-emerald)">${svg("check")}</span><div class="min-w-0"><div class="font-semibold text-[14px]">Check-in NFC en Keynote</div><div class="text-[12px] text-[color:var(--t-emerald)]">Completada</div></div><span class="mono text-[13px] text-[color:var(--t-emerald)]">+120</span></div>
-          <div class="mission"><span class="ico-tile" style="width:40px;height:40px;background:rgba(61,107,255,.1);color:var(--t-blue)">${svg("quiz")}</span><div class="min-w-0"><div class="font-semibold text-[14px]">Quiz en vivo: RAG</div><div class="text-[12px] text-mute">Abierta · Sala Quantum</div></div><span class="mono text-[13px] text-mute">+80</span></div>
-        </div>
-      </div>
-      <div class="lp-lvls" aria-label="Ruta de niveles">
-        ${LEVELS.map((n, i) => { const got = i < 4, cur = i === 3; return `<div class="lp-lvl ${got ? "" : "locked"} ${cur ? "cur" : ""}">${lvlBadge(i + 1, 40, !got)}<div class="font-semibold leading-tight">${i + 1}. ${n}</div><div class="text-[11px] ${cur ? "" : "text-mute"}" ${cur ? 'style="color:var(--t-emerald)"' : ""}>${cur ? "Tu nivel actual" : got ? "Desbloqueado" : "Desde 2.000 XP · te faltan 360 XP"}</div></div>`; }).join("")}
-      </div>`,
-    ai: () => `
-      <div class="flex items-center justify-between gap-3 flex-wrap"><span class="chip chip-accent">${svg("bot")}AI Concierge</span><span class="mono text-[12px] text-mute">RAG · 148 sesiones indexadas</span></div>
-      <div class="grid gap-3" id="chatBox">
-        <div class="bubble me">Tengo 40 minutos libres. ¿Qué me conviene?</div>
-        <div class="bubble ai">Dos opciones: <b>“RAG que sí escala”</b> empieza en 8 min en Lab 3 (encaja con ML Ops), o un café con <b>tu match de Data</b> (87% afinidad), que está libre hasta las 11:30.</div>
-      </div>
-      <div class="flex flex-wrap gap-2" id="aiPills">
-        <button class="pill-btn" data-q="0">¿Quién está en la sala de al lado?</button>
-        <button class="pill-btn" data-q="1">Resume el último keynote</button>
-        <button class="pill-btn" data-q="2">Agenda el café con mi match</button>
-      </div>`,
-    dos: () => `
-      <div class="flex items-center justify-between gap-3 flex-wrap"><span class="chip" style="color:var(--t-lilac);border-color:rgba(117,0,192,.45);background:rgba(117,0,192,.12)">${svg("file")}Generado al cierre del Summit</span><span class="mono text-[12px] text-mute">Dossier · Tu perfil</span></div>
-      <div class="rounded-2xl p-5 sm:p-6 bg-white/[.035] border border-white/10 grid gap-5">
-        <div><div class="mono text-[11px] text-mute uppercase tracking-[.12em]">Top aprendizajes</div>
-          <ol class="mt-2 grid gap-1.5 text-[14px] list-decimal pl-5">
-            <li>Evaluar agentes por tarea completada, no por precisión aislada. <span class="mono text-[11px] text-mute">Keynote · min 14</span></li>
-            <li>MCP reduce integraciones punto a punto a un contrato por herramienta. <span class="mono text-[11px] text-mute">Lab 1 · min 32</span></li>
-            <li>El costo de RAG se controla en la recuperación, no en el modelo. <span class="mono text-[11px] text-mute">Lab 3 · min 21</span></li>
-          </ol></div>
-        <div class="grid sm:grid-cols-2 gap-4">
-          <div><div class="mono text-[11px] text-mute uppercase tracking-[.12em]">Contactos clave</div>
-            <ul class="mt-2 grid gap-1.5 text-[14px]"><li class="flex gap-2 items-center"><span class="ico" style="width:16px;height:16px;color:var(--t-blue)">${svg("users")}</span>Head de Data · seguimiento RAG</li><li class="flex gap-2 items-center"><span class="ico" style="width:16px;height:16px;color:var(--t-blue)">${svg("users")}</span>Founder de observabilidad · design partner</li></ul></div>
-          <div><div class="mono text-[11px] text-mute uppercase tracking-[.12em]">Plan de 30 días</div>
-            <ul class="mt-2 grid gap-1.5 text-[14px]"><li class="flex gap-2 items-center"><span class="ico" style="width:16px;height:16px;color:var(--t-emerald)">${svg("target")}</span>Piloto MCP con 2 herramientas</li><li class="flex gap-2 items-center"><span class="ico" style="width:16px;height:16px;color:var(--t-emerald)">${svg("target")}</span>Benchmark de costos de RAG</li></ul></div>
-        </div>
-      </div>
-      <div class="flex flex-wrap gap-2"><span class="chip">${svg("file")}Exportable a PDF y CRM</span><span class="chip">${svg("clock")}Listo 15 min tras el cierre</span><span class="chip">${svg("star")}1.640 XP · 4 insignias</span></div>`
-  };
-  
-  const tabs = $("#xpTabs"), stage = $("#xpStage");
-  tabs.innerHTML = XPS.map((x, i) => `
-    <button class="xp-tab" role="tab" id="xt-${x.id}" aria-controls="xpStage" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-x="${x.id}">
-      <span class="ico-tile" style="background:rgba(${x.color},.14);color:${x.fg}">${svg(x.icon)}</span>
-      <span class="min-w-0"><span class="mono text-[11px] text-mute block">Experiencia 0${i + 1}</span><span class="ttl block">${x.ttl}</span><span class="sub block">${x.sub}</span></span>
-    </button>`).join("");
-  const showXp = (id, focus) => {
-    $$(".xp-tab", tabs).forEach(b => { const on = b.dataset.x === id; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
-    stage.setAttribute("aria-labelledby", "xt-" + id);
-    stage.innerHTML = `<div class="grid gap-5 reveal-in">${stageHTML[id]()}</div>`;
-    if (id === "ai") bindAiPills();
-  };
-  const bindAiPills = () => $$("#aiPills .pill-btn").forEach(b => b.addEventListener("click", async () => {
-    const box = $("#chatBox"); const q = document.createElement("div"); q.className = "bubble me"; q.textContent = b.textContent; box.appendChild(q);
-    b.disabled = true; b.style.opacity = .5;
-    const a = document.createElement("div"); a.className = "bubble ai"; a.innerHTML = '<span class="caret mono text-mute">Pensando</span>'; box.appendChild(a);
-    await sleep(700); a.innerHTML = AI_ANS[+b.dataset.q];
-  }));
-  tabs.addEventListener("click", e => { const b = e.target.closest(".xp-tab"); if (b) showXp(b.dataset.x); });
-  tabs.addEventListener("keydown", e => {
-    const list = $$(".xp-tab", tabs); const i = list.findIndex(b => b.getAttribute("aria-selected") === "true");
-    if (["ArrowDown", "ArrowRight"].includes(e.key)) { e.preventDefault(); showXp(list[(i + 1) % list.length].dataset.x, true); }
-    if (["ArrowUp", "ArrowLeft"].includes(e.key)) { e.preventDefault(); showXp(list[(i - 1 + list.length) % list.length].dataset.x, true); }
-  });
-  showXp("onb");
-
-  /* ---------- Simulator · «Vista previa de tu evento» ----------
-     Solo datos reales del catálogo (EVENTS / EV_INFO de src/data/events.js): sin charlas, salas ni cargos inventados.
-     Fase A = 100 % frontend; la vista previa con IA del servidor (endpoint público) llegará en otra PR del backend.
-     Textos con clave sim.* en I18N (src/data/navigation.js). LANG y t() se declaran más abajo, así que aquí se lee
-     el idioma del documento; applyLang() vuelve a pintar la vista previa (simRelang). */
-  const S = { ind: "tech", obj: "negocios", ev: null, xp: 0, done: new Set(), view: "evento", busy: false };
-  const SIM_VIEWS = ["evento", "formato", "misiones", "concierge"];
-  const SIM_OBJ = { aprender: "sim.objAprender", negocios: "sim.objNegocios", talento: "sim.objTalento" };
-  const SIM_TAKE = { aprender: 0, negocios: 1, talento: 1 }; // qué punto de «Lo que te llevas» resalta cada objetivo
-  const SIM_M = [["qr", "sim.m1", "sim.m1s", 100], ["users", "sim.m2", "sim.m2s", 200], ["star", "sim.m3", "sim.m3s", 80]];
-  const simLang = () => (document.documentElement.lang === "en" ? "en" : "es");
-  const st = (k, ...a) => String(I18N[simLang()][k] ?? I18N.es[k] ?? k).replace(/\{(\d+)\}/g, (_, i) => (a[+i] ?? ""));
-  const sEsc = (x) => String(x ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const sp = (x) => `<span>${sEsc(x)}</span>`; // cada dato en su nodo para que el traductor en vivo lo encuentre
-  const simUrl = (u) => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : "");
-  const simAff = (ev, ind) => { const mine = IND_INTERESTS[ind] || [], overlap = (ev.tags || []).filter(x => mine.includes(x)), inInd = (ev.ind || []).includes(ind);
-    return { score: Math.min(97, 52 + overlap.length * 14 + (inInd ? 12 : 0)), overlap, inInd }; };
-  const simDays = (ev) => (ev.days || EV_DAYS[ev.id] || []).length ? 1 : 0;
-  const simRank = () => EVENTS.filter(e => !e.lvl && !e.demo).map((ev, i) => ({ ev, a: simAff(ev, S.ind), i }))
-    .sort((x, y) => y.a.score - x.a.score || simDays(y.ev) - simDays(x.ev) || x.i - y.i);
-  const indGrid = $("#indGrid");
-  indGrid.innerHTML = Object.entries(IND).map(([k, v]) => `<button class="ind-btn" aria-pressed="${k === S.ind}" data-ind="${k}"><span class="t">${v.label}</span><span class="d">${v.desc}</span></button>`).join("");
-  indGrid.addEventListener("click", e => { const b = e.target.closest(".ind-btn"); if (!b || S.busy) return; S.ind = b.dataset.ind; $$(".ind-btn", indGrid).forEach(x => x.setAttribute("aria-pressed", x === b)); generate(); });
-  $("#objSel").addEventListener("change", e => { S.obj = e.target.value; if (!S.busy) generate(); });
-  $("#genBtn").addEventListener("click", () => generate());
-
-  const level = (xp) => Math.floor(xp / 500) + 1;
-  const renderXp = () => {
-    const lv = level(S.xp), into = S.xp % 500, pct = Math.round(into / 500 * 100);
-    $("#xpBar").style.width = pct + "%"; $("#xpBarWrap").setAttribute("aria-valuenow", pct);
-    $("#xpLabel").textContent = fmt(S.xp) + " XP";
-    $("#lvlLabel").textContent = `Nivel ${lv} · ${LEVELS[Math.min(lv - 1, LEVELS.length - 1)]}`;
-    $("#xpNext").textContent = `${fmt(500 - into)} XP para Nivel ${lv + 1}`;
-  };
-  const simCard = (inner) => `<div class="rounded-xl p-3 bg-white/[.035] border border-white/10 min-w-0">${inner}</div>`;
-  const simLabel = (k) => `<div class="mono text-[11px] uppercase tracking-[.12em] text-mute">${st(k)}</div>`;
-  const renderViews = (skeleton) => {
-    const list = simRank(), top = list[0];
-    $(".sim-tabs").setAttribute("aria-label", st("sim.tabsAria"));
-    if (!top) {
-      S.ev = null; $("#evName").textContent = st("sim.empty"); $("#evSub").textContent = ""; $("#evTile").textContent = ""; $("#evSrc").hidden = true;
-      SIM_VIEWS.forEach(v => $("#view-" + v).innerHTML = ""); $("#evOthers").innerHTML = ""; return;
-    }
-    const ev = top.ev, I = EV_INFO[ev.id] || {}, d = IND[S.ind], tone = Array.isArray(I.tone) && I.tone.length === 2 ? I.tone : ["#A100FF", "#7500C0"];
-    S.ev = ev.id;
-    $("#evTile").style.background = `linear-gradient(135deg,${tone[0]},${tone[1]})`;
-    $("#evTile").textContent = String(ev.name || "").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
-    $("#evName").textContent = ev.name;
-    $("#evSub").innerHTML = `${sp(ev.city)} · ${sp(ev.date)}`;
-    const src = simUrl(ev.url), srcA = $("#evSrc");
-    srcA.hidden = !src; if (src) { srcA.href = src; srcA.setAttribute("aria-label", st("sim.sourceAria", ev.name)); }
-    if (skeleton) {
-      const sk = '<div class="h-[68px] rounded-xl bg-white/[.04] border border-white/10 shimmer"></div>';
-      ["evento", "formato", "misiones"].forEach(v => $("#view-" + v).innerHTML = sk + sk + sk);
-      return;
-    }
-    const take = (I.llevas || [])[SIM_TAKE[S.obj]];
-    $("#view-evento").innerHTML = `
-      <p class="text-[14px] leading-relaxed">${sp(ev.desc)}</p>
-      ${simCard(`<div class="flex items-center justify-between gap-3"><span class="font-semibold leading-snug">${st("sim.aff")}</span><span class="mono tabular text-accentsoft" data-sim-aff>${top.a.score}%</span></div>
-        <div class="text-[13px] text-mute mt-1">${st("sim.affWhy", sp(d.label), top.a.overlap.length ? top.a.overlap.map(sp).join(", ") : st("sim.affNone"))}</div>`)}
-      <div class="flex flex-wrap gap-2">${(ev.tags || []).map(x => `<span class="chip">${sEsc(x)}</span>`).join("")}</div>
-      <div class="text-[13px] text-mute flex items-center gap-1.5"><span class="ico flex-none" style="width:14px;height:14px">${svg("pin")}</span>${sp(ev.venue)}</div>
-      ${ev.org ? `<div class="text-[13px] text-mute">${st("sim.org", sp(ev.org))}</div>` : ""}
-      ${take ? `<div class="text-[13px] text-accentsoft flex gap-1.5 items-start"><span class="ico flex-none" style="width:14px;height:14px;margin-top:3px">${svg("spark")}</span><span>${st("sim.goal", sEsc(st(SIM_OBJ[S.obj]).toLowerCase()), sp(take))}</span></div>` : ""}`;
-    $("#view-formato").innerHTML =
-      (Array.isArray(I.formato) ? `<div class="flex flex-wrap gap-2">${I.formato.map(x => `<span class="chip">${sEsc(x)}</span>`).join("")}</div>` : "")
-      + (Array.isArray(I.agenda) ? I.agenda.map(([k, kind, x]) => simCard(`<div class="flex flex-wrap items-center gap-2"><span class="chip">${sEsc(k)}</span>${kind ? `<span class="text-[12px] text-mute">${sEsc(kind)}</span>` : ""}</div><div class="font-semibold mt-1.5 leading-snug">${sp(x)}</div>`)).join("") : "")
-      + (I.para ? `<div>${simLabel("sim.for")}<p class="text-[14px] mt-1">${sp(I.para)}</p></div>` : "")
-      + (Array.isArray(I.llevas) && I.llevas.length ? `<div>${simLabel("sim.take")}<ul class="mt-1 grid gap-1 text-[14px] list-disc pl-5">${I.llevas.map(x => `<li>${sEsc(x)}</li>`).join("")}</ul></div>` : "")
-      + `<p class="text-[12px] text-mute" data-sim-note>${st("sim.agendaNote")}</p>`;
-    $("#view-misiones").innerHTML = `<p class="text-[13px] text-mute">${st("sim.mNote")}</p>` + SIM_M.map(([ic, tk, sk, xp], i) => {
-      const id = ev.id + ":" + i, done = S.done.has(id), ttl = st(tk);
-      return `<div class="mission ${done ? "done" : ""}" data-m="${sEsc(id)}">
-        <span class="ico-tile" style="width:40px;height:40px;background:${done ? "rgba(16,185,129,.18);color:var(--t-emerald)" : "rgba(61,107,255,.1);color:var(--t-blue)"}">${svg(done ? "check" : ic)}</span>
-        <div class="min-w-0"><div class="font-semibold text-[14px] leading-snug">${ttl}</div><div class="text-[12px] ${done ? "text-[color:var(--t-emerald)]" : "text-mute"}">${done ? st("sim.doneSub", xp) : st(sk) + " · +" + xp + " XP"}</div></div>
-        ${done ? `<span class="chip chip-emerald">${svg("check")}${st("sim.done")}</span>` : `<button class="btn btn-emerald btn-sm" data-xp="${xp}" data-id="${sEsc(id)}" data-t="${sEsc(ttl)}">${st("sim.complete")}</button>`}
-      </div>`; }).join("");
-    $("#view-concierge").innerHTML = `
-      <div class="grid gap-3" id="simChat"><div class="bubble ai">${st("sim.hello", sp(ev.name))}</div></div>
-      <div class="flex flex-wrap gap-2">${["sim.q1", "sim.q2", "sim.q3"].map((q, i) => `<button class="pill-btn" data-sq="${i}">${st(q)}</button>`).join("")}</div>`;
-    $("#evOthers").innerHTML = list.slice(1, 4).map(({ ev: o, a: oa }) => `<div class="flex items-center justify-between gap-3 rounded-xl px-3 py-2 bg-white/[.035] border border-white/10" data-sim-other="${sEsc(o.id)}">
-      <div class="min-w-0"><div class="font-semibold text-[14px] leading-snug">${sp(o.name)}</div><div class="text-[12px] text-mute">${sp(o.city)} · ${sp(o.date)}</div></div>
-      <span class="mono text-[13px] tabular text-accentsoft">${oa.score}%</span></div>`).join("");
-  };
-  const simAnswer = (i) => {
-    const list = simRank(), top = list.find(x => x.ev.id === S.ev) || list[0]; if (!top) return st("sim.empty");
-    const ev = top.ev, I = EV_INFO[ev.id] || {}, nx = list.find(x => x.ev.id !== ev.id);
-    return [
-      st("sim.a1", sp(ev.name), sp(ev.venue), sp(ev.date)),
-      st("sim.a2", sp(I.para || ev.desc)),
-      nx ? st("sim.a3", sp(nx.ev.name), sp(nx.ev.city), sp(nx.ev.date), nx.a.score) : st("sim.a3none")
-    ][i]; };
-  $("#app").addEventListener("click", async e => {
-    const tab = e.target.closest(".sim-tab");
-    if (tab) { S.view = tab.dataset.view; $$(".sim-tab").forEach(t => t.setAttribute("aria-selected", t === tab)); SIM_VIEWS.forEach(v => $("#view-" + v).hidden = v !== S.view); return; }
-    const mb = e.target.closest("button[data-xp]");
-    if (mb) {
-      const xp = +mb.dataset.xp, before = level(S.xp);
-      const r = mb.getBoundingClientRect(), host = $("#app").getBoundingClientRect();
-      const pop = document.createElement("span"); pop.className = "xp-pop"; pop.textContent = "+" + xp + " XP"; pop.style.left = (r.left - host.left) + "px"; pop.style.top = (r.top - host.top - 8) + "px"; $("#app").appendChild(pop); setTimeout(() => pop.remove(), 1200);
-      S.done.add(mb.dataset.id); S.xp += xp; renderViews(); renderXp();
-      toast(`<b>Misión completada</b> · ${sEsc(mb.dataset.t)}<div class="mono text-[color:var(--t-emerald)] text-[13px]">+${xp} XP</div>`);
-      if (level(S.xp) > before) setTimeout(() => toast(`<b>¡Subiste a Nivel ${level(S.xp)}!</b> · ${LEVELS[Math.min(level(S.xp) - 1, LEVELS.length - 1)]}`, "trophy"), 500);
-      return;
-    }
-    const sq = e.target.closest("button[data-sq]");
-    if (sq) { const box = $("#simChat"); const q = document.createElement("div"); q.className = "bubble me"; q.textContent = sq.textContent; box.appendChild(q);
-      const a = document.createElement("div"); a.className = "bubble ai"; a.innerHTML = `<span class="caret mono text-mute">${st("sim.thinking")}</span>`; box.appendChild(a); await sleep(600); a.innerHTML = simAnswer(+sq.dataset.sq); }
-  });
-
-  const con = $("#console"), stateChip = $("#agentState");
-  const line = async (html, wait = 380) => { const l = document.createElement("div"); l.innerHTML = html; con.appendChild(l); await sleep(wait); };
-  async function generate(instant) {
-    if (S.busy) return; S.busy = true; const d = IND[S.ind];
-    $("#genBtn").disabled = true; stateChip.className = "chip chip-accent"; stateChip.innerHTML = svg("spark") + st("sim.busy");
-    con.innerHTML = ""; const t0 = performance.now();
-    if (!instant) renderViews(true);
-    const w = instant ? 0 : 380, list = simRank(), top = list[0];
-    await line(`<span class="p">▸</span> ${st("sim.l1", list.length)}`, w);
-    await line(`<span class="p">▸</span> ${st("sim.l2", sp(d.label), sEsc(st(SIM_OBJ[S.obj]).toLowerCase()))}`, w);
-    await line(`<span class="p">▸</span> ${st("sim.l3", list.filter(x => x.a.inInd).length)}`, w);
-    if (top) await line(`<span class="p">▸</span> ${st("sim.l4", sp(top.ev.name), top.a.score)}`, w);
-    let secs = Math.max(0.1, (performance.now() - t0) / 1000).toFixed(1); if (simLang() === "es") secs = secs.replace(".", ",");
-    await line(`<span class="ok">${top ? st("sim.l5", secs) : st("sim.empty")}</span><span class="caret"></span>`, 0);
-    renderViews(); renderXp();
-    stateChip.className = "chip chip-emerald"; stateChip.innerHTML = svg("check") + st("sim.ready");
-    $("#genBtn").disabled = false; S.busy = false;
-  }
-  const simRelang = () => { if (!S.busy) generate(true); };
-  renderXp(); generate(true);
+  /* 4 experiencias (#caracteristicas) y «Vista previa de tu evento» (#demo): componentes React
+     (src/components/landing/ExperiencesSection.jsx, SimulatorSection.jsx; lógica en src/lib/landing/simulator.js) */
 
   /* ---------- Dynamic QR (ilustrativo) ---------- */
   const qr = $("#qr"), qctx = qr.getContext("2d"); let ttl = 30;
@@ -432,7 +175,6 @@ export function bootKnetApp() {
   const t = (k) => (I18N[LANG][k] !== undefined ? I18N[LANG][k] : I18N.es[k] !== undefined ? I18N.es[k] : k);
   function applyLang() {
     document.documentElement.lang = LANG;
-    simRelang();
     $$("[data-i18n],[data-i18n-html]").forEach(el => {
       const k = el.dataset.i18n || el.dataset.i18nHtml;
       if (el.dataset.es === undefined) el.dataset.es = el.innerHTML;

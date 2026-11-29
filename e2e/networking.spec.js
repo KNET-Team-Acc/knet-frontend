@@ -69,7 +69,7 @@ test("offline: el café y el DM se encolan (coffee, dm) y se envían en orden al
   await page.locator('#m-dm [data-dmcof="propose"]').click();
   await page.fill("#dmIn", "Te escribo sin señal");
   await page.press("#dmIn", "Enter");
-  await expect.poll(async () => (await engineState(page)).outbox.map((o) => o.t)).toEqual(["coffee", "dm"]);
+  await expect.poll(async () => (await engineState(page)).outbox.filter((o) => o.t !== "notifs").map((o) => o.t)).toEqual(["coffee", "dm"]);
 
   const start = api.log.length;
   await goOnline(page, api);
@@ -226,7 +226,7 @@ test("solicitud recibida sin conexión: aceptar se encola (conn accepted) y se e
 
   api.offline = true;
   await page.locator(`#inboundSec [data-inacc="${MK}"]`).click();
-  await expect.poll(async () => (await engineState(page)).outbox.map((o) => [o.t, o.id, o.state])).toEqual([["conn", MK, "accepted"]]);
+  await expect.poll(async () => (await engineState(page)).outbox.filter((o) => o.t !== "notifs").map((o) => [o.t, o.id, o.state])).toEqual([["conn", MK, "accepted"]]);
   expect((await engineState(page)).connections).toContain(MK);
 
   const start = api.log.length;
@@ -526,7 +526,7 @@ test("directorio sin conexión: la solicitud se encola con peerUserId y se enví
 
   api.offline = true;
   await page.locator(`#attendeesCard [data-attconn="${ATT[1].userId}"]`).click();
-  await expect.poll(async () => (await engineState(page)).outbox.map((o) => [o.t, o.id, o.state, o.peerUserId])).toEqual([["conn", TOMAS, "pending", ATT[1].userId]]);
+  await expect.poll(async () => (await engineState(page)).outbox.filter((o) => o.t !== "notifs").map((o) => [o.t, o.id, o.state, o.peerUserId])).toEqual([["conn", TOMAS, "pending", ATT[1].userId]]);
   await goOnline(page, api);
   await expect.poll(async () => (await engineState(page)).outbox.length).toBe(0);
   expect(api.peerRequests).toEqual([expect.objectContaining({ peerUserId: ATT[1].userId })]);
