@@ -1,7 +1,7 @@
 {
   "name": "knet-frontend",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "KNET · Knowledge Network & Event Technology. Frontend en React + Vite: landing cinematográfica 3D y panel del asistente para Summits.",
   "type": "module",
   "scripts": {
