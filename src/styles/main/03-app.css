@@ -818,10 +818,8 @@ body.is-app .motto { margin-top: 16px; }
 .perm-pill svg { width: 12px; height: 12px; }
 .perm-pill.on { color: var(--t-emerald); background: rgba(16,185,129,.08); border-color: rgba(16,185,129,.35); }
 .perm-open .res-open-cta .btn svg { width: 15px; height: 15px; }
-.res-card { width: min(1180px, 100%); padding: clamp(16px, 2.4vw, 28px); padding-top: 12px; }
 .res-top { position: sticky; top: -12px; z-index: 3; display: flex; justify-content: flex-end; margin-bottom: -44px; pointer-events: none; }
 .res-top .btn { pointer-events: auto; background: rgba(var(--d-rgb),.9); }
-.res-card .stack > .pcard:first-child .pcard-h { padding-right: 48px; }
 .res-open { width: 100%; margin-top: 20px; display: grid; grid-template-columns: 52px minmax(0,1fr); gap: 14px 16px; align-items: center; text-align: left; color: inherit; font: inherit; cursor: pointer; transition: border-color .2s, transform .15s, box-shadow .2s;
   background: radial-gradient(120% 120% at 0% 0%, rgba(161,0,255,.14), transparent 55%), linear-gradient(180deg, rgba(var(--w-rgb),.06), rgba(var(--w-rgb),.02)); }
 .res-open:hover, .res-open:focus-visible { border-color: rgba(161,0,255,.6); transform: translateY(-2px); box-shadow: 0 20px 44px -26px rgba(161,0,255,.95); outline: none; }

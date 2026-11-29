@@ -438,7 +438,7 @@ El build es estático (`dist/`). Para producción:
 - [x] Landing en componentes React por sección.
 - [x] Datos separados de la lógica (`src/data`).
 - [x] Motor 3D, traductor y motor de la app como módulos ES.
-- [ ] Pasar cada pestaña del panel a componentes con estado ([#54](https://github.com/KNET-Team-Acc/knet-frontend/issues/54)): hechas **Mi perfil**, **Misiones**, **Recompensas** y **AI Concierge** (React + store del motor con `useSyncExternalStore`, `src/state/engineStore.js`); faltan Dossier, Agenda, Mi red y Mis eventos.
+- [ ] Pasar cada pestaña del panel a componentes con estado ([#54](https://github.com/KNET-Team-Acc/knet-frontend/issues/54)): hechas **Mi perfil**, **Misiones**, **Recompensas**, **AI Concierge**, **Agenda** y **Dossier** (React + store del motor con `useSyncExternalStore`, `src/state/engineStore.js`); faltan Mi red y Mis eventos.
 - [x] Las 4 experiencias y la «Vista previa de tu evento» (simulador) como componentes React con estado (`ExperiencesSection.jsx`, `SimulatorSection.jsx`; lógica en `src/lib/landing/simulator.js`).
 - [x] Backend real: cuentas (correo y LinkedIn OAuth), IA (Concierge, Simulador y Dossier con RAG ligero) y consentimientos en PostgreSQL.
 - [x] Cafés 1:1 y chat directo sincronizados, QR dinámico con escáner real y check-in con Web NFC.

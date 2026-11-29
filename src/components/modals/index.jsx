@@ -1,5 +1,4 @@
 import LinkedInConnectModal from "./LinkedInConnectModal";
-import PostSummitSummaryModal from "./PostSummitSummaryModal";
 import SurveyModal from "./SurveyModal";
 import EventSummaryModal from "./EventSummaryModal";
 import NewEventModal from "./NewEventModal";
@@ -24,7 +23,6 @@ export default function Modals() {
   return (
     <>
       <LinkedInConnectModal />
-      <PostSummitSummaryModal />
       <SurveyModal />
       <EventSummaryModal />
       <NewEventModal />
