@@ -6,6 +6,8 @@
  *  - Cola offline `A.outbox`: queueOp() / flushQueue()
  *  - XP híbrida (`A.xp = xpServidor + A.xpLocal`, `A.xpSynced`): moveXp() / adoptServerAction()
  *  - Cadena de consentimientos (SHA-256 encadenado): sha256() / verifyChain()
+ *  - Persistencia en el servidor (knet-backend#19): notifPayload() / mergeNotifs() (centro de notificaciones) y
+ *    mergeChat() (historial del AI Concierge)
  */
 
 /* ---------- Cola offline ---------- */
@@ -77,4 +79,51 @@ export async function verifyChain(evts) {
     prevHash = hash;
   }
   return ok;
+}
+
+/* ---------- Persistencia del panel en el servidor (knet-backend#19) ---------- */
+
+// Campos propios de una notificación del motor; el resto (p. ej. { hid, done } de las encuestas) va en `data`
+const NOTIF_KEYS = ["id", "type", "title", "sub", "at", "read", "sv"];
+
+/** Notificación local (A.notifs[i]) → item de POST /api/me/notifications */
+export function notifPayload(n) {
+  const data = Object.fromEntries(Object.entries(n).filter(([k, v]) => !NOTIF_KEYS.includes(k) && v !== undefined));
+  return { id: String(n.id), type: n.type, title: String(n.title || "").slice(0, 200) || "KNET", sub: String(n.sub || "").slice(0, 300), data, read: !!n.read, at: n.at };
+}
+
+/**
+ * Une las notificaciones del servidor con las locales (A.notifs). Las del servidor quedan marcadas `sv`;
+ * leída en cualquier lado = leída. Una local `sv` que ya no está en el servidor se borró en otro dispositivo
+ * (solo se descarta si la lista del servidor no está recortada, es decir, si trae menos de `max`, y no es
+ * `partial`: una notificación suelta del SSE). Devuelve la lista nueva, de la más reciente a la más antigua,
+ * con `max` como tope.
+ */
+export function mergeNotifs(local, server, { max = 40, partial = false } = {}) {
+  const byId = new Map((local || []).map((n) => [n.id, n]));
+  const srvIds = new Set();
+  for (const s of server || []) {
+    if (!s || typeof s.id !== "string") continue;
+    srvIds.add(s.id);
+    const cur = byId.get(s.id);
+    if (cur) { cur.sv = true; if (s.read) cur.read = true; continue; }
+    const data = s.data && typeof s.data === "object" ? s.data : {};
+    byId.set(s.id, { ...data, id: s.id, type: s.type, title: s.title, sub: s.sub || "", at: Number(s.at) || Date.now(), read: !!s.read, sv: true });
+  }
+  const complete = !partial && (server || []).length < max;
+  return [...byId.values()].filter((n) => !(complete && n.sv && !srvIds.has(n.id))).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, max);
+}
+
+/**
+ * Une el historial del Concierge del servidor con el chat local (A.chat). Los mensajes locales con `sid` son
+ * copias de los del servidor: se reemplazan por la versión del servidor (o se quitan si allí ya no están).
+ * Los locales sin `sid` (saludo, respuestas del Concierge local sin conexión) se conservan. Orden por `at`.
+ * toLocal(m) convierte un mensaje del servidor al formato de A.chat ({ who, html, src? }).
+ */
+export function mergeChat(local, server, toLocal, max = 40) {
+  const srv = (server || []).filter((m) => m && m.id != null && (m.role === "user" || m.role === "assistant"));
+  const kept = (local || []).filter((m) => m.sid == null);
+  const fromSrv = srv.map((m, i) => ({ ...toLocal(m), sid: m.id, at: Date.parse(m.at) || 0, ord: i }));
+  return kept.map((m, i) => ({ ...m, ord: -1000 + i })).concat(fromSrv)
+    .sort((a, b) => (a.at || 0) - (b.at || 0) || a.ord - b.ord).slice(-max).map(({ ord, ...m }) => m); // eslint-disable-line no-unused-vars
 }
