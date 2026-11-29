@@ -376,6 +376,7 @@ cd knet-frontend && npm run dev          # o, si la API usa otro puerto:
 - **LinkedIn:** el botón «Continuar con LinkedIn» aparece solo si el backend responde `linkedin: true` en `/api/auth/providers` (es decir, si tiene `LINKEDIN_CLIENT_ID` y `LINKEDIN_CLIENT_SECRET`). Si no, se usa la importación simulada.
 - **Sin conexión:** si la API no responde (red, timeout de 4 s o 503), la app sigue con lo local y encola las acciones en `A.outbox`; al volver la red se envían en orden. La XP es híbrida (`servidor + local`) y nunca cuenta dos veces lo mismo.
 - **IA:** el Concierge, el Simulador y el Dossier prueban primero `/api/ai/*` (Claude); si falla o no hay cuenta, usan sus respuestas locales sin mostrar error.
+- **Correo (MVP):** la recuperación de contraseña y la confirmación del correo se envían con [Resend](https://resend.com) desde `onboarding@resend.dev`, el remitente de pruebas. Sin un dominio verificado, Resend solo entrega a la dirección dueña de la cuenta de Resend, así que **en producción esos correos solo le llegan al equipo**; el resto de usuarios no los recibe (el registro y el inicio de sesión funcionan igual). Es una decisión del MVP: no compramos un dominio. Para abrirlo a todos basta con verificar un dominio propio en Resend (registros DKIM/SPF/MX en su DNS) y cambiar `EMAIL_FROM` en el backend, sin tocar código.
 - **Tiempo real:** con una cuenta sincronizada, la app escucha `GET /api/me/stream` (SSE) para recibir al instante solicitudes y aceptaciones de conexión, mensajes y cambios en los cafés.
 
 Más detalle técnico en [`CLAUDE.md`](CLAUDE.md).
@@ -448,6 +449,7 @@ El build es estático (`dist/`). Para producción:
 - [x] Pruebas unitarias (Vitest) del cliente de la API, la cola offline, la XP híbrida y la cadena de consentimientos, en el CI.
 - [x] Guardar en el servidor el chat del Concierge, las notificaciones y las recompensas del avatar, con respaldo local (knet-backend#19).
 - [x] Recuperar la contraseña por correo y confirmar el correo con el enlace (`#reset=` / `#verify=`).
+- [ ] Verificar un dominio propio en Resend para que los correos lleguen a todos los usuarios (hoy, en el MVP, solo a la cuenta del equipo).
 
 ---
 
