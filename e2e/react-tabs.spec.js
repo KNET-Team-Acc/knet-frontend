@@ -23,9 +23,9 @@ test("Mi perfil y Misiones las pinta React y el motor no toca esos nodos; las de
   await page.evaluate(() => { location.hash = "#quests"; });
   await expect(page.locator('#appPanel [data-react-tab="quests"] .level-hero')).toBeVisible();
   await expect(page.locator("#engineTab")).toBeEmpty();
-  await page.evaluate(() => { location.hash = "#miseventos"; }); // la pestaña sin migrar (#54) sigue en el motor
-  await expect(page.locator("#engineTab .me-seg")).toBeVisible();
-  await expect(page.locator("#appPanel [data-react-tab]")).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "#miseventos"; }); // knet-frontend#54: ya no quedan pestañas del motor (salvo la cuenta admin)
+  await expect(page.locator('#appPanel [data-react-tab="miseventos"] .me-seg')).toBeVisible();
+  await expect(page.locator("#engineTab")).toBeEmpty();
   await page.evaluate(() => { location.hash = "#perfil"; });
   await expect(reactTab(page)).toBeVisible();
   expect(errors).toEqual([]);

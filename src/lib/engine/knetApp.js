@@ -1543,7 +1543,7 @@ export function bootKnetApp() {
   /* ---- Pestañas que ya son componentes React (src/components/app/tabs, knet-frontend#22) ----
      El motor calcula la vista (solo datos; HTML solo para piezas que siguen siendo del motor: avatar, insignia,
      editor de un dato) y la publica en cada renderTab(). La cuenta admin sigue con su «Mi cuenta» del motor. */
-  const REACT_TABS = ["perfil", "quests", "recompensas", "concierge", "agenda", "resumen", "red"]; // knet-frontend#54: las demás, una a una
+  const REACT_TABS = ["perfil", "quests", "recompensas", "concierge", "agenda", "resumen", "red", "miseventos"]; // knet-frontend#54: las demás, una a una
   let reactSeq = 0;
   function isReactTab() { return REACT_TABS.includes(curTab) && !isAdminMode(); }
   function headView(tab) {
@@ -1604,7 +1604,7 @@ export function bootKnetApp() {
     return { head: headView("quests"), level, badges: { got: badgeNames().length, total: bs.length, items: bs.map(x => ({ n: x.n, ok: !!x.ok, i: x.i, got: x.got, need: x.need })) },
       missions, exp, board: board_, groups };
   }
-  const REACT_VIEWS = { perfil: perfilView, quests: questsView, recompensas: rewardsView, concierge: conciergeView, agenda: agendaView, resumen: dossierView, red: redView };
+  const REACT_VIEWS = { perfil: perfilView, quests: questsView, recompensas: rewardsView, concierge: conciergeView, agenda: agendaView, resumen: dossierView, red: redView, miseventos: misEventosView };
 
   /* ---- Exp 03 · Concierge + perfil de match ---- */
   /* Mensaje del chat: avatar + burbuja (usuario a la derecha, IA a la izquierda) y, si las hay, sesiones citadas */
@@ -2673,52 +2673,37 @@ export function bootKnetApp() {
   const mePickerHTML = (cur) => expGridHTML(cur);
   /* Tarjetitas de "Todo lo que tienes agendado": al tocarlas muestran su detalle */
   let meStat = null;
-  function meStatsHTML(evs, exp, cafes) {
+  function meStatsData(evs, exp, cafes) {
     const made = myEvs().filter(e => !isEnded("my:" + e.id)), hist = (A.history || []).slice().sort((a, b) => b.at - a.at);
     const ex = exp && EXPS.find(e => e.id === A.exp.id), caf = Object.entries(A.coffees || {}).filter(([, c]) => c.status === "accepted");
-    const tiles = [["evs", evs.length, "eventos activos", "calendar"], ["made", made.length, "eventos que creaste", "spark"], ["act", (ex ? 1 : 0) + cafes, "actividades presenciales", "users"], ["hist", hist.length, "en tu historial", "clock"]];
-    const row = (ic, t, sub, extra = "") => `<li class="ms-row"><span class="ms-ic">${svg(ic)}</span><div class="min-w-0"><b>${t}</b><span>${sub}</span></div>${extra}</li>`;
+    const tiles = [["evs", evs.length, "eventos activos"], ["made", made.length, "eventos que creaste"], ["act", (ex ? 1 : 0) + cafes, "actividades presenciales"], ["hist", hist.length, "en tu historial"]]
+      .map(([k, n, label]) => ({ k, n, label, on: meStat === k }));
+    const row = (icon, title, sub, act) => ({ icon, title, sub, act: act || null });
     const D = {
       evs: ["Eventos activos", "Los eventos en los que estás inscrito y que aún no terminan. Elige uno en el selector de abajo para ver tu programa de cada día.", "selEvCard",
-        evs.map(e => row("calendar", esc(e.name), `${esc(e.city)} · ${e.date}`, act("evinfo", e.id, "Ver detalles", "btn btn-ghost btn-sm"))),
-        `Aún no te has inscrito en ningún evento. ${act("goto", "eventos", `Ver próximos eventos ${svg("arrow")}`, "pill-btn")}`],
+        evs.map(e => row("calendar", e.name, `${e.city} · ${e.date}`, { act: "evinfo", v: e.id, label: "Ver detalles" })), "evs"],
       made: ["Eventos que creaste", "Los meetups, talleres o charlas que propusiste al equipo del Summit. Cuando los aprueban, puedes invitar a tu red.", "myEventsCard",
-        made.map(e => row("spark", esc(e.name), `${e.type} · ${new Date(e.date + "T12:00:00").toLocaleDateString("es-CO", { day: "numeric", month: "short" })} · ${e.status === "approved" ? "Aprobado" : "En revisión"}`)),
+        made.map(e => row("spark", e.name, `${e.type} · ${new Date(e.date + "T12:00:00").toLocaleDateString("es-CO", { day: "numeric", month: "short" })} · ${e.status === "approved" ? "Aprobado" : "En revisión"}`)),
         "Todavía no has propuesto ningún evento. Puedes crear uno en la sección «Eventos que creaste»."],
       act: ["Actividades presenciales", "Las experiencias presenciales en las que te inscribiste y los cafés de networking que te aceptaron.", "actCard",
-        (ex ? [row(ex.ic, `${ex.name}`, `Día ${ex.day + 1} · ${ex.time} · ${ex.where}`)] : []).concat(caf.map(([n, c]) => row("coffee", `Café con ${esc(nm(n))}`, esc(c.slot)))),
+        (ex ? [row(ex.ic, ex.name, `Día ${ex.day + 1} · ${ex.time} · ${ex.where}`)] : []).concat(caf.map(([n, c]) => row("coffee", `Café con ${nm(n)}`, c.slot))),
         "No tienes actividades presenciales. Los cafés que confirmes con tus conexiones aparecerán aquí."],
       hist: ["Tu historial", "Los eventos, sesiones y actividades que ya terminaron. En cada uno puedes ver el resumen con IA y responder la encuesta.", "historyCard",
-        hist.slice(0, 5).map(h => row("clock", esc(h.s.title), `${esc(h.s.kind || "Evento")} · ${new Date(h.at).toLocaleDateString("es-CO", { day: "numeric", month: "short" })}`)),
+        hist.slice(0, 5).map(h => row("clock", h.s.title, `${h.s.kind || "Evento"} · ${new Date(h.at).toLocaleDateString("es-CO", { day: "numeric", month: "short" })}`)),
         "Aún no tienes eventos terminados. Cuando termine uno, aparecerá aquí con su resumen."]
     };
     const cur = meStat && D[meStat];
-    return `<div class="gf-stats ms-tiles" role="group" aria-label="Resumen de lo que tienes agendado">${tiles.map(([k, n, l, ic]) => `<button type="button" class="ms-tile ${meStat === k ? "on" : ""}" data-mestat="${k}" aria-expanded="${meStat === k}" aria-controls="meStatPanel"><b class="tabular">${n}</b><span>${l}</span><i class="ms-chev">${svg("arrow")}</i></button>`).join("")}</div>
-      ${cur ? `<div class="ms-panel" id="meStatPanel" role="region" aria-label="${cur[0]}">
-        <div class="ms-panel-h"><div><b>${cur[0]}</b><p>${cur[1]}</p></div><button type="button" class="ms-x" data-mestat="${meStat}" aria-label="Cerrar detalle">${svg("x")}</button></div>
-        ${cur[3].length ? `<ul class="ms-list">${cur[3].join("")}</ul>${meStat === "hist" && hist.length > 5 ? `<p class="text-[12.5px] text-mute">Y ${hist.length - 5} más en tu historial.</p>` : ""}` : `<p class="ms-empty">${cur[4]}</p>`}
-        <div class="flex justify-end"><button type="button" class="pill-btn" data-mejump="${cur[2]}">Ir a la sección ${svg("arrow")}</button></div>
-      </div>` : ""}`;
+    return { tiles, panel: cur ? { k: meStat, title: cur[0], desc: cur[1], jump: cur[2], rows: cur[3], empty: cur[4], more: meStat === "hist" && hist.length > 5 ? hist.length - 5 : 0 } : null };
   }
   panel.addEventListener("click", (e) => {
     const t = e.target.closest("[data-mestat]"); if (t) { meStat = meStat === t.dataset.mestat ? null : t.dataset.mestat; renderTab(false); const f = $(`[data-mestat="${t.dataset.mestat}"].ms-tile`); if (f) f.focus(); return; }
     const j = e.target.closest("[data-mejump]"); if (j) { const el = document.getElementById(j.dataset.mejump); if (el) { scrollToEl(el); flash(el); } }
   });
-  function tabMisEventos() {
+  function mineData() {
     const evs = EVENTS.filter(e => A.events.includes(e.id) && !isEnded("ev:" + e.id));
     const exp = A.exp && !isEnded("exp:" + A.exp.id);
     const cafes = Object.values(A.coffees || {}).filter(c => c.status === "accepted").length;
-    return `<div class="stack">
-      <article class="pcard me-hero">
-        <header class="pcard-h"><div><span class="pcard-k">Experiencia 03 · Mis eventos</span><h2 class="pcard-t">Todo lo que tienes agendado</h2><div class="text-mute text-[14px]">Elige un evento y un día para ver tu programa, tus actividades y tus resúmenes.</div></div></header>
-        ${meStatsHTML(evs, exp, cafes)}
-      </article>
-      ${evDayBar("main")}
-      ${selEventHTML()}
-      ${activitiesHTML()}
-      ${myEventsHTML()}
-      ${historyHTML()}
-    </div>`;
+    return { stats: meStatsData(evs, exp, cafes), bar: evBarData("main"), sel: selEventData(), activities: activitiesData(), myEvents: myEventsData(), history: historyData() };
   }
   /* ---- Encuesta de satisfacción al terminar un evento ---- */
   const SV_XP = 30;
@@ -2781,7 +2766,7 @@ export function bootKnetApp() {
   let histF = "all";
   
   function histEv(h) { const [k, id] = h.key.split(":"); return h.s.evId || (k === "ev" || k === "ses" ? id : k === "exp" ? MAIN_EV : null); }
-  function historyHTML() {
+  function historyData() {
     A.history = A.history || [];
     Object.entries(A.ended || {}).forEach(([key, at]) => { if (!A.history.some(h => h.key === key && h.at === at)) A.history.push({ id: key + "@" + at, key, at, s: sumData(key) }); });
     const all = A.history.slice().sort((a, b) => b.at - a.at);
@@ -2789,28 +2774,14 @@ export function bootKnetApp() {
     if (histF !== "all" && !groups.includes(histF)) histF = "all";
     const list = histF === "all" ? all : all.filter(h => (histEv(h) || "my") === histF);
     const fLabel = (g) => g === "my" ? "Mis meetups" : evById(g) ? evById(g).city + " · " + evById(g).name.split(":")[0] : g;
-    return `<article class="pcard" id="historyCard">
-      <header class="pcard-h"><div><span class="pcard-k">Eventos que ya terminaron</span><h2 class="pcard-t">Historial de eventos</h2></div><span class="chip tabular">${svg("clock")}${all.length}</span></header>
-      ${all.length > 0 && groups.length > 1 ? `<div class="hx-filter" role="group" aria-label="Filtrar historial por evento"><button type="button" class="hx-f ${histF === "all" ? "on" : ""}" data-hxf="all" aria-pressed="${histF === "all"}">Todos <span class="tabular">${all.length}</span></button>${groups.map(g => `<button type="button" class="hx-f ${histF === g ? "on" : ""}" data-hxf="${g}" aria-pressed="${histF === g}">${esc(fLabel(g))} <span class="tabular">${all.filter(h => (histEv(h) || "my") === g).length}</span></button>`).join("")}</div>` : ""}
-      ${list.length ? `<ul class="hx-list">${list.map(h => { const d = new Date(h.at), k = h.key.split(":")[0], [ic, type] = HX_TYPE[k] || ["calendar", "Evento"], ev = evById(histEv(h));
-        const ctx = k === "ses" || k === "exp" ? `${ev ? ev.name : ""}${h.s.day != null ? ` · Día ${h.s.day + 1}` : ""}` : h.s.meta;
-        const sv = A.surveys && A.surveys[h.id];
-        return `<li class="hx">
-          <div class="hx-date" aria-hidden="true"><b>${d.getDate()}</b><span>${d.toLocaleDateString("es-CO", { month: "short" }).replace(".", "")}</span><i>${d.getFullYear()}</i></div>
-          <div class="hx-body">
-            <div class="hx-tags"><span class="chip">${svg(ic)}${type}</span>${ev ? `<span class="chip chip-cyan">${svg("pin")}${esc(ev.city)}</span>` : ""}</div>
-            <h3 class="hx-title">${esc(h.s.title)}</h3>
-            <div class="hx-ctx">${esc(ctx)}</div>
-            <div class="hx-when">${svg("check")}Concluyó el ${d.toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${d.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false })}</div>
-          </div>
-          <div class="hx-acts">
-            <button type="button" class="btn btn-primary btn-sm" data-sumopen="${h.id}">${svg("spark")}Ver resumen IA</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-sumdl="${h.id}" aria-label="Descargar resumen en PDF">${svg("file")}PDF</button>
-            ${sv ? `<span class="chip sv-done">${svg("star")}${sv.rating}/5</span>` : `<button type="button" class="btn btn-emerald btn-sm" data-svopen="${h.id}">${svg("star")}Encuesta · +${SV_XP} XP</button>`}
-          </div>
-        </li>`; }).join("")}</ul>`
-        : `<div class="me-empty">${svg("clock")}<span>Cuando un evento, una sesión o un meetup termine, aparecerá aquí con la fecha de cierre y su resumen generado con IA.</span></div>`}
-    </article>`;
+    return { total: all.length, filter: histF,
+      filters: all.length > 0 && groups.length > 1 ? [{ g: "all", label: "Todos", n: all.length }].concat(groups.map(g => ({ g, label: fLabel(g), n: all.filter(h => (histEv(h) || "my") === g).length }))) : [],
+      items: list.map(h => { const d = new Date(h.at), k = h.key.split(":")[0], [icon, type] = HX_TYPE[k] || ["calendar", "Evento"], ev = evById(histEv(h)), sv = A.surveys && A.surveys[h.id];
+        return { id: h.id, icon, type, city: ev ? ev.city : "", title: h.s.title,
+          ctx: k === "ses" || k === "exp" ? `${ev ? ev.name : ""}${h.s.day != null ? ` · Día ${h.s.day + 1}` : ""}` : h.s.meta,
+          day: d.getDate(), month: d.toLocaleDateString("es-CO", { month: "short" }).replace(".", ""), year: d.getFullYear(),
+          when: `Concluyó el ${d.toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${d.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false })}`,
+          rating: sv ? sv.rating : null }; }), svXp: SV_XP };
   }
   panel.addEventListener("click", (e) => { const f = e.target.closest("[data-hxf]"); if (!f) return; histF = f.dataset.hxf; renderTab(false); const b = $(`[data-hxf="${histF}"]`); if (b) b.focus(); });
 
@@ -2820,29 +2791,14 @@ export function bootKnetApp() {
   const NE_APPROVE_MS = 20000, NE_XP = 100;
   const myEvs = () => (A.myEvents ||= []);
   const fmtDate = (iso) => { try { return new Date(iso + "T12:00:00").toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" }); } catch (e) { return iso; } };
-  function myEventsHTML() {
-    const list = myEvs().filter(e => !isEnded("my:" + e.id)).slice().reverse();
-    return `<article class="pcard ne-panel" id="myEventsCard">
-      <header class="pcard-h"><div><span class="pcard-k">Organiza tu propio evento</span><h2 class="pcard-t">Eventos que creaste</h2></div>${list.length ? `<span class="chip tabular">${svg("calendar")}${list.length}</span>` : ""}</header>
-      <div class="ne-cta">
-        <span class="ne-cta-ic">${svg("spark")}</span>
-        <div class="min-w-0"><b>¿Tienes una idea para un meetup, taller o charla?</b><span>Propónla al equipo del Summit. Cuando la aprueben, podrás invitar a tu red.</span></div>
-        <button type="button" class="btn btn-primary btn-sm" data-ne="new">${svg("spark")}Crear un evento</button>
-      </div>
-      ${list.length ? `<div class="ne-list">${list.map(ev => { const ok = ev.status === "approved", inv = Object.keys(ev.invites || {}), yes = inv.filter(n => ev.invites[n] === "accepted");
-        return `<div class="ne-item ${ok ? "ok" : "pend"}">
-          <div class="ne-date"><b>${new Date(ev.date + "T12:00:00").getDate()}</b><span>${new Date(ev.date + "T12:00:00").toLocaleDateString("es-CO", { month: "short" })}</span></div>
-          <div class="min-w-0">
-            <div class="flex flex-wrap gap-2 items-center">${ok ? `<span class="chip chip-emerald">${svg("check")}Aprobado</span>` : `<span class="chip ne-wait"><span class="ne-spin"></span>En revisión</span>`}<span class="chip">${ev.type}</span></div>
-            <div class="font-display font-bold text-[17px] leading-snug" style="margin-top:6px">${esc(ev.name)}</div>
-            <div class="me-meta" style="margin-top:4px"><span>${svg("calendar")}${fmtDate(ev.date)} · ${esc(ev.time)}</span><span>${svg("pin")}${esc(ev.city)}${ev.place ? " · " + esc(ev.place) : ""}</span><span>${svg("users")}Cupo ${ev.cap}</span></div>
-            ${ok ? `<div class="ne-inv">${inv.length ? `<span class="tabular"><b>${yes.length}</b> confirmados · ${inv.length} invitados</span><span class="ne-avs">${inv.slice(0, 6).map(n => `<span class="ne-av ${ev.invites[n] === "accepted" ? "yes" : ""}" title="${esc(n)} · ${ev.invites[n] === "accepted" ? "confirmó" : "invitación enviada"}" style="--h:${hashStr(n) % 360}">${esc(n.split(" ").map(w => w[0]).join("").slice(0, 2))}</span>`).join("")}</span>` : `<span class="text-mute">Aún no has invitado a nadie.</span>`}</div>`
-              : `<p class="ne-note">${svg("clock")}Te notificaremos cuando sea aprobada. Mientras tanto no se pueden enviar invitaciones.</p>`}
-            <div class="me-actions" style="margin-top:8px">${ok ? `${isEnded("my:" + ev.id) ? "" : `<button type="button" class="btn btn-primary btn-sm" data-ne="invite" data-v="${ev.id}">${svg("users")}Invitar a mi red</button>`}${sumCtl("my:" + ev.id)}` : `<button type="button" class="btn btn-ghost btn-sm" disabled title="Disponible cuando se apruebe">${svg("lock")}Invitar a mi red</button><button type="button" class="btn btn-ghost btn-sm" data-ne="cancel" data-v="${ev.id}">Cancelar solicitud</button>`}</div>
-          </div>
-        </div>`; }).join("")}</div>`
-        : ""}
-    </article>`;
+  function myEventsData() {
+    return myEvs().filter(e => !isEnded("my:" + e.id)).slice().reverse().map(ev => {
+      const ok = ev.status === "approved", inv = Object.keys(ev.invites || {}), d = new Date(ev.date + "T12:00:00");
+      return { id: ev.id, ok, type: ev.type, name: ev.name, day: d.getDate(), month: d.toLocaleDateString("es-CO", { month: "short" }),
+        when: `${fmtDate(ev.date)} · ${ev.time}`, where: `${ev.city}${ev.place ? " · " + ev.place : ""}`, cap: ev.cap,
+        invited: inv.length, confirmed: inv.filter(n => ev.invites[n] === "accepted").length,
+        avs: inv.slice(0, 6).map(n => ({ n, yes: ev.invites[n] === "accepted", hue: hashStr(n) % 360, initials: n.split(" ").map(w => w[0]).join("").slice(0, 2) })),
+        canInvite: ok && !isEnded("my:" + ev.id), sumHTML: ok ? sumCtl("my:" + ev.id) : "" }; });
   }
   let neAskCancel = null;
   function renderNewEv(sent) {
@@ -2945,24 +2901,27 @@ export function bootKnetApp() {
   const invWaiting = (ev) => Object.values(ev.invites || {}).filter(v => v === "invited").length;
   function invPending() { return invReceived().length + invEvents().reduce((s, e) => s + invWaiting(e), 0); }
   /* Pestaña «Invitaciones» dentro de Mis eventos (junto a Mis inscripciones, Recinto y Explorar) */
-  function invSegHTML() {
-    const n = invPending(), st = n ? (n === 1 ? t("inv.one") : tf("inv.many", n)) : t("inv.none");
-    return `<button type="button" role="tab" class="me-seg-b" id="invTab" data-meview="invites" aria-selected="${meView === "invites"}" aria-label="${t("inv.btn")} · ${st}">${svg("users")}${t("inv.btn")}${n ? `<span class="app-tab-dot inv me-seg-n tabular" aria-hidden="true">${n}</span>` : ""}</button>`;
+  /* Vista de «Mis eventos» (MisEventosTab.jsx). «Mis inscripciones» e «Invitaciones» son datos; el recinto 3D (lienzo
+     de startVenue), «Explorar» (mapa) y el panel de creador (organizer.js, que repinta partes del formulario en su sitio)
+     son islas del motor que React recrea en cada publicación (renderId). La cuenta admin sigue con adminEventsHTML(). */
+  let meRender = 0;
+  function misEventosView() {
+    const n = invPending();
+    return { head: headView("miseventos"), view: meView, renderId: ++meRender,
+      seg: { org: isOrganizer(), orgLabel: t("org.tab"), inv: { label: t("inv.btn"), n, aria: `${t("inv.btn")} · ${n ? (n === 1 ? t("inv.one") : tf("inv.many", n)) : t("inv.none")}` } },
+      mine: meView === "mine" || !["venue", "explore", "invites", "creator"].includes(meView) || (meView === "creator" && !isOrganizer()) ? mineData() : null,
+      invites: meView === "invites" ? invitesData() : null,
+      islandHTML: meView === "creator" && isOrganizer() ? `<div class="stack">${org.html()}</div>` : meView === "explore" ? tabEventos() : meView === "venue" ? `${myEvIds().length ? evDayBar("main") : ""}${venueHTML()}` : "" };
   }
-  function invitesHTML() {
+
+  function invitesData() {
     const recv = invReceived(), evs = invEvents().slice().reverse(), n = invPending();
-    const row = (ic, title, sub, extra) => `<li class="ms-row"><span class="ms-ic">${svg(ic)}</span><div class="min-w-0"><b>${title}</b><span>${sub}</span></div>${extra}</li>`;
-    const recvRows = recv.map(([k, c]) => row("coffee", esc(nm(k)), tf("inv.coffee", esc((c.slot || "").replace(/^\s*·\s*/, ""))),
-      `<div class="me-actions"><button type="button" class="btn btn-emerald btn-sm" data-inv="yes" data-n="${esc(k)}">${svg("check")}${t("inv.accept")}</button><button type="button" class="pill-btn" data-inv="no" data-n="${esc(k)}">${t("inv.decline")}</button><button type="button" class="btn btn-ghost btn-sm" data-inv="chat" data-n="${esc(k)}">${t("inv.chat")}</button></div>`));
-    const evRows = evs.map(ev => { const w = invWaiting(ev), yes = Object.values(ev.invites || {}).filter(v => v === "accepted").length;
-      return row("calendar", esc(ev.name), w || yes ? `${w ? tf("inv.waiting", w) : ""}${w && yes ? " · " : ""}${yes ? tf("inv.confirmed", yes) : ""}` : t("inv.noneSent"),
-        `<button type="button" class="btn btn-primary btn-sm" data-ne="invite" data-v="${ev.id}">${svg("users")}${t("inv.invite")}</button>`); });
-    return `<article class="pcard inv-card" id="invitesCard" tabindex="-1" aria-labelledby="invTitle">
-      <header class="pcard-h"><div><span class="pcard-k">${t("inv.kicker")}</span><h2 class="pcard-t" id="invTitle">${t("inv.btn")}</h2><div class="text-mute text-[14px]">${t("inv.desc")}</div></div><span class="chip tabular ${n ? "chip-cyan" : ""}">${svg("users")}${n ? (n === 1 ? t("inv.one") : tf("inv.many", n)) : t("inv.none")}</span></header>
-      ${recvRows.length ? `<h3 class="inv-h">${t("inv.recv")}</h3><ul class="ms-list">${recvRows.join("")}</ul>` : ""}
-      ${evRows.length ? `<h3 class="inv-h">${t("inv.sent")}</h3><ul class="ms-list">${evRows.join("")}</ul>` : ""}
-      ${recvRows.length || evRows.length ? "" : `<p class="ms-empty">${t("inv.empty")} ${t("inv.emptyHint")} <button type="button" class="pill-btn" data-ne="new">${t("inv.new")} ${svg("arrow")}</button></p>`}
-    </article>`;
+    return { n, chip: n ? (n === 1 ? t("inv.one") : tf("inv.many", n)) : t("inv.none"),
+      text: { kicker: t("inv.kicker"), title: t("inv.btn"), desc: t("inv.desc"), recv: t("inv.recv"), sent: t("inv.sent"), accept: t("inv.accept"), decline: t("inv.decline"), chat: t("inv.chat"),
+        invite: t("inv.invite"), empty: `${t("inv.empty")} ${t("inv.emptyHint")}`, newEv: t("inv.new") },
+      recv: recv.map(([k, c]) => ({ n: k, name: nm(k), sub: tf("inv.coffee", (c.slot || "").replace(/^\s*·\s*/, "")) })),
+      events: evs.map(ev => { const w = invWaiting(ev), yes = Object.values(ev.invites || {}).filter(v => v === "accepted").length;
+        return { id: ev.id, name: ev.name, sub: w || yes ? `${w ? tf("inv.waiting", w) : ""}${w && yes ? " · " : ""}${yes ? tf("inv.confirmed", yes) : ""}` : t("inv.noneSent") }; }) };
   }
   panel.addEventListener("click", (e) => {
     const b = e.target.closest("[data-inv]"); if (!b) return; const n = b.dataset.n, k = b.dataset.inv;
@@ -3246,43 +3205,24 @@ export function bootKnetApp() {
     return { evId: ev.id, kicker: `${ev.city} · ${ev.date}`, name: ev.name, org: ev.org || "el organizador", url: ev.url || "", withDays: withDays || null };
   }
   /* 03 · Mis eventos: tarjeta del evento seleccionado + programa del día */
-  function selEventHTML() {
-    if (!myEvIds().length) return `<article class="pcard"><div class="me-empty">${svg("calendar")}<span>Aún no te has inscrito en ningún evento.</span>${act("goto", "eventos", `Ver próximos eventos ${svg("arrow")}`, "pill-btn")}</div></article>`;
-    const s = getSel("main"), ev = evById(s.ev), a = evAffinity(ev), info = EV_INFO[ev.id], ended = isEnded("ev:" + ev.id), list = sessionsFor(ev.id, s.day);
-    return `<article class="pcard" id="selEvCard">
-      <header class="pcard-h"><div><span class="pcard-k">Evento activo · ${ev.days.length ? `Día ${s.day + 1} de ${ev.days.length}` : "Fecha por confirmar"}</span><h2 class="pcard-t">${esc(ev.name)}</h2></div><span class="chip chip-emerald">${a.score}% afinidad</span></header>
-      <div class="me-ev">
-        <button type="button" class="me-ev-banner" data-act="evinfo" data-v="${ev.id}" aria-label="Ver detalles de ${esc(ev.name)}">${evBanner(ev)}</button>
-        <div class="me-ev-body">
-          <div class="me-meta"><span>${svg("pin")}${esc(ev.venue)}</span><span>${svg("calendar")}${ev.date}</span>${info ? `<span>${svg("layers")}${info.formato.join(" · ")}</span>` : ""}</div>
-          <p class="text-[13.5px]" style="color:var(--t-soft)">${ev.desc}</p>
-          <div class="me-actions">${act("vnopen", ev.id, `${svg("map")}Ver recinto`, "btn btn-ghost btn-sm")}${act("evinfo", ev.id, `${svg("file")}Ver detalles`, "btn btn-ghost btn-sm")}${ended ? "" : act("evsave", ev.id, `${svg("x")}Cancelar inscripción`, "btn btn-ghost btn-sm")}${sumCtl("ev:" + ev.id)}</div>
-        </div>
-      </div>
-      ${!ev.days.length ? `<div class="sev-day"><div class="me-tip" style="margin-top:0">${svg("clock")}<span>El organizador aún no ha publicado los días. Tu agenda aparecerá aquí cuando los confirme.</span></div></div>` : `<div class="sev-day">
-        <div class="sev-day-h"><b>Tu programa del Día ${s.day + 1} · ${dayTxt(ev.days[s.day], { weekday: "long", day: "numeric", month: "long" })}</b>${act("goto", "agenda", `Abrir agenda ${svg("arrow")}`, "pill-btn")}</div>
-        <ol class="sev-list">${list.map(x => { const ok = A.attended.includes(x.id);
-          return `<li class="${ok ? "ok" : ""}"><span class="sev-tm mono tabular">${x.tm}</span><span class="min-w-0"><b>${esc(x.ttl)}</b><small>${x.kind} · ${esc(x.room)}</small></span><span class="chip ${ok ? "chip-emerald" : ""}">${ok ? `${svg("check")}Check-in` : ended ? "Sin check-in" : "Pendiente"}</span></li>`; }).join("")}</ol>
-      </div>`}
-    </article>`;
+  function selEventData() {
+    if (!myEvIds().length) return null;
+    const s = getSel("main"), ev = evById(s.ev), a = evAffinity(ev), info = EV_INFO[ev.id], ended = isEnded("ev:" + ev.id);
+    return { id: ev.id, name: ev.name, aff: a.score, kicker: `Evento activo · ${ev.days.length ? `Día ${s.day + 1} de ${ev.days.length}` : "Fecha por confirmar"}`,
+      bannerHTML: evBanner(ev), venue: ev.venue, date: ev.date, formato: info ? info.formato.join(" · ") : "", desc: ev.desc, ended, sumHTML: sumCtl("ev:" + ev.id),
+      day: ev.days.length ? { title: `Tu programa del Día ${s.day + 1} · ${dayTxt(ev.days[s.day], { weekday: "long", day: "numeric", month: "long" })}`,
+        list: sessionsFor(ev.id, s.day).map(x => ({ id: x.id, tm: x.tm, ttl: x.ttl, meta: `${x.kind} · ${x.room}`, ok: A.attended.includes(x.id) })) } : null };
   }
   /* Actividades presenciales del evento y día seleccionados */
-  function activitiesHTML() {
-    const ids = myEvIds(); if (!ids.length) return "";
+  function activitiesData() {
+    const ids = myEvIds(); if (!ids.length) return null;
     const s = getSel("main"), ev = evById(s.ev), isMain = ev.id === MAIN_EV;
     const exp = A.exp && !isEnded("exp:" + A.exp.id) && EXPS.find(e => e.id === A.exp.id);
-    const cafes = Object.entries(A.coffees || {}).filter(([, c]) => c.status === "accepted").map(([n, c]) => ({ n, txt: c.slot }));
+    const cafes = Object.entries(A.coffees || {}).filter(([, c]) => c.status === "accepted").map(([n, c]) => ({ n, name: nm(n), txt: c.slot }));
     const expHere = isMain && exp && exp.day === s.day, cafHere = isMain && s.day === 0 ? cafes : [];
-    const n = (expHere ? 1 : 0) + cafHere.length;
-    const body = `${expHere ? `<div class="me-exp"><span class="me-exp-emo">${svg(exp.ic)}</span><div class="min-w-0"><div class="gf-ag-type">Experiencia presencial</div><div class="font-semibold text-[15px]">${esc(exp.name)}</div><div class="text-[13px] text-mute">${esc(exp.desc)}</div></div></div>` : ""}
-      ${cafHere.map(c => `<div class="me-exp"><span class="me-exp-emo">${svg("coffee")}</span><div class="min-w-0"><div class="gf-ag-type">Café de networking</div><div class="font-semibold text-[15px]">Café con ${esc(c.n)}</div><div class="me-meta" style="margin-top:4px"><span>${svg("clock")}${esc(c.txt)}</span></div></div></div>`).join("")}
-      ${n ? "" : `<div class="me-tip" style="margin-top:0">${svg("info")}<span>${esc(ev.name)} aún no ha publicado actividades presenciales (talleres, deporte, gastronomía). Los cafés que confirmes con tus conexiones aparecerán aquí.</span></div>`}`;
-    return `<article class="pcard" id="actCard">
-      <header class="pcard-h"><div><span class="pcard-k">En el recinto · ${esc(ev.city)}${ev.days.length ? ` · Día ${s.day + 1}` : ""}</span><h2 class="pcard-t">Actividades presenciales</h2></div><span class="chip chip-emerald tabular">${svg("users")}${n}</span></header>
-      ${body}
-    </article>`;
+    return { kicker: `En el recinto · ${ev.city}${ev.days.length ? ` · Día ${s.day + 1}` : ""}`, evName: ev.name,
+      exp: expHere ? { icon: exp.ic, name: exp.name, desc: exp.desc } : null, cafes: cafHere };
   }
-
   /* ---- Mi QR de Conexión Rápida + simulación de escaneo ---- */
   
   let qrOpen = false, qrTimer = 0, qrEpoch = 0, scanRun = 0, scanCur = null;
@@ -4141,7 +4081,7 @@ export function bootKnetApp() {
     quests: () => "", // la pinta React (QuestsTab.jsx, questsView())
     recompensas: () => "", // la pinta React (RewardsTab.jsx, rewardsView())
     concierge: () => "", // la pinta React (ConciergeTab.jsx, conciergeView())
-    miseventos: () => isAdminMode() ? adminEventsHTML() : `<div class="me-seg" role="tablist" aria-label="Vista de Mis eventos"><button type="button" role="tab" class="me-seg-b" data-meview="mine" aria-selected="${meView === "mine"}">${svg("calendar")}Mis inscripciones y meetups</button><button type="button" role="tab" class="me-seg-b" data-meview="venue" aria-selected="${meView === "venue"}">${svg("layers")}Recinto</button><button type="button" role="tab" class="me-seg-b" data-meview="explore" aria-selected="${meView === "explore"}">${svg("map")}Explorar próximos eventos</button>${invSegHTML()}${isOrganizer() ? `<button type="button" role="tab" class="me-seg-b" id="orgTab" data-meview="creator" aria-selected="${meView === "creator"}">${svg("pen")}${t("org.tab")}</button>` : ""}</div>${meView === "creator" && isOrganizer() ? `<div class="stack">${org.html()}</div>` : meView === "explore" ? tabEventos() : meView === "invites" ? `<div class="stack">${invitesHTML()}</div>` : meView === "venue" ? `${myEvIds().length ? evDayBar("main") : ""}${venueHTML()}` : tabMisEventos()}`,
+    miseventos: () => isAdminMode() ? adminEventsHTML() : "", // el resto lo pinta React (MisEventosTab.jsx, misEventosView())
     agenda: () => "", // la pinta React (AgendaTab.jsx, agendaView())
     red: () => "", // la pinta React (RedTab.jsx, redView())
     resumen: () => "" // la pinta React (DossierTab.jsx, dossierView())
