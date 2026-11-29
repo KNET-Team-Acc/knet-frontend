@@ -439,7 +439,7 @@ El build es estático (`dist/`). Para producción:
 - [x] Datos separados de la lógica (`src/data`).
 - [x] Motor 3D, traductor y motor de la app como módulos ES.
 - [ ] Pasar cada pestaña del panel a componentes con estado: hechas **Mi perfil** y **Misiones** (React + store del motor con `useSyncExternalStore`, `src/state/engineStore.js`); faltan las demás.
-- [ ] Mover el contenido de las 4 experiencias y del simulador de plantillas a JSX.
+- [x] Las 4 experiencias y la «Vista previa de tu evento» (simulador) como componentes React con estado (`ExperiencesSection.jsx`, `SimulatorSection.jsx`; lógica en `src/lib/landing/simulator.js`).
 - [x] Backend real: cuentas (correo y LinkedIn OAuth), IA (Concierge, Simulador y Dossier con RAG ligero) y consentimientos en PostgreSQL.
 - [x] Cafés 1:1 y chat directo sincronizados, QR dinámico con escáner real y check-in con Web NFC.
 - [x] Consumir el tiempo real (SSE de `/api/me/stream`) en el panel.
