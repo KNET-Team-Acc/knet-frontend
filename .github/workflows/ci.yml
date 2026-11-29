@@ -48,10 +48,8 @@ jobs:
   e2e-real:
     name: E2E (backend real)
     runs-on: ubuntu-latest
-    # knet-backend es privado: este job necesita el secreto BACKEND_REPO_TOKEN (token con lectura del repo).
-    # Sin el secreto, los pasos se omiten y el job queda en verde.
+    # knet-backend es público: se clona sin token y la suite corre siempre contra su rama main.
     env:
-      HAS_BACKEND: ${{ secrets.BACKEND_REPO_TOKEN != '' }}
       DATABASE_URL: postgres://knet:knet@localhost:5432/knet
     services:
       postgres:
@@ -65,19 +63,12 @@ jobs:
           --health-cmd "pg_isready -U knet -d knet"
           --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
-      - name: Sin BACKEND_REPO_TOKEN
-        if: env.HAS_BACKEND != 'true'
-        run: echo "::notice::Se omite la suite contra el backend real (falta el secreto BACKEND_REPO_TOKEN)."
       - uses: actions/checkout@v4
-        if: env.HAS_BACKEND == 'true'
       - uses: actions/checkout@v4
-        if: env.HAS_BACKEND == 'true'
         with:
           repository: KNET-Team-Acc/knet-backend
-          token: ${{ secrets.BACKEND_REPO_TOKEN }}
           path: backend
       - uses: actions/setup-node@v4
-        if: env.HAS_BACKEND == 'true'
         with:
           node-version: 22
           cache: npm
@@ -85,7 +76,6 @@ jobs:
             package-lock.json
             backend/package-lock.json
       - name: Backend (migrar, seed y arrancar en modo producción)
-        if: env.HAS_BACKEND == 'true'
         working-directory: backend
         env:
           NODE_ENV: production
@@ -100,13 +90,10 @@ jobs:
           for i in $(seq 1 30); do curl -fs http://localhost:4000/health && exit 0; sleep 1; done
           cat ../api.log; exit 1
       - run: npm ci
-        if: env.HAS_BACKEND == 'true'
       - run: npx playwright install --with-deps chromium
-        if: env.HAS_BACKEND == 'true'
       - run: npm run e2e:real
-        if: env.HAS_BACKEND == 'true'
         env:
           E2E_API_URL: http://localhost:4000
       - name: Log de la API
-        if: failure() && env.HAS_BACKEND == 'true'
+        if: failure()
         run: cat api.log
