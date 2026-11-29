@@ -1,0 +1,21 @@
+import { useEngineView } from "@/state/engineStore";
+import ProfileTab from "./ProfileTab";
+import QuestsTab from "./QuestsTab";
+
+/**
+ * Pestañas del panel que ya son componentes React (knet-frontend#22). El motor pinta las demás en #engineTab;
+ * para estas deja #engineTab vacío y publica su vista en el store. `seq` cambia al entrar en la pestaña:
+ * vuelve a montar el contenido con la animación de entrada (reveal-in), igual que hacía el motor.
+ */
+const TABS = { perfil: ProfileTab, quests: QuestsTab };
+
+export default function ReactTab() {
+  const view = useEngineView();
+  const Tab = view.tab && TABS[view.tab];
+  if (!Tab) return null;
+  return (
+    <div key={view.seq} className={`react-tab ${view.animate ? "reveal-in" : ""}`} data-react-tab={view.tab}>
+      <Tab view={view} />
+    </div>
+  );
+}
