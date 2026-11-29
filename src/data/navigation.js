@@ -453,3 +453,31 @@ const CAP_EN = {
 };
 Object.assign(I18N.es, CAP_ES);
 Object.assign(I18N.en, CAP_EN);
+
+/* Recuperar la contraseña y confirmar el correo (knet-backend#19): modos forgot/reset de #m-auth y enlaces #verify= / #reset= */
+const AUTH_ES = {
+  "auth.forgot": "¿Olvidaste tu contraseña?", "auth.back": "Volver a iniciar sesión",
+  "auth.fgTitle": "Recupera tu contraseña", "auth.fgSub": "Escribe el correo de tu cuenta y te enviaremos un enlace para elegir una contraseña nueva.",
+  "auth.fgSend": "Enviar enlace", "auth.fgSent": "Si el correo tiene una cuenta en KNET, te enviamos un enlace. Revisa tu bandeja (y la de spam); caduca en 30 minutos.",
+  "auth.fgOff": "El envío de correos no está disponible ahora. Inténtalo más tarde.",
+  "auth.rsTitle": "Elige una contraseña nueva", "auth.rsSub": "Al guardarla se cierran todas tus sesiones abiertas y entras con la nueva.",
+  "auth.rsSave": "Guardar contraseña", "auth.rsDone": "Listo: cambiaste tu contraseña. Inicia sesión con la nueva.",
+  "auth.badLink": "El enlace no es válido, caducó o ya se usó. Pide uno nuevo.",
+  "auth.verified": "¡Confirmaste tu correo!", "auth.verifiedSub": "Tu cuenta KNET queda protegida y podrás recuperarla si olvidas la contraseña.",
+  "auth.verifyOff": "No pudimos confirmar tu correo ahora. Abre el enlace otra vez en unos minutos.",
+  "auth.verifySent": "Confirma tu correo", "auth.verifySentSub": "Te enviamos un enlace a {0}.",
+};
+const AUTH_EN = {
+  "auth.forgot": "Forgot your password?", "auth.back": "Back to sign in",
+  "auth.fgTitle": "Reset your password", "auth.fgSub": "Enter your account email and we’ll send you a link to choose a new password.",
+  "auth.fgSend": "Send link", "auth.fgSent": "If that email has a KNET account, we sent you a link. Check your inbox (and spam); it expires in 30 minutes.",
+  "auth.fgOff": "Email isn’t available right now. Please try again later.",
+  "auth.rsTitle": "Choose a new password", "auth.rsSub": "Saving it signs you out everywhere, and you’ll sign in with the new one.",
+  "auth.rsSave": "Save password", "auth.rsDone": "Done: your password was changed. Sign in with the new one.",
+  "auth.badLink": "This link isn’t valid, has expired or was already used. Request a new one.",
+  "auth.verified": "Your email is confirmed!", "auth.verifiedSub": "Your KNET account is protected and you can recover it if you forget your password.",
+  "auth.verifyOff": "We couldn’t confirm your email right now. Open the link again in a few minutes.",
+  "auth.verifySent": "Confirm your email", "auth.verifySentSub": "We sent a link to {0}.",
+};
+Object.assign(I18N.es, AUTH_ES);
+Object.assign(I18N.en, AUTH_EN);

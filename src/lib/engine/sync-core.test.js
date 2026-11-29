@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { queueOp, flushQueue, moveXp, adoptServerAction, sha256, verifyChain } from "./sync-core.js";
+import { queueOp, flushQueue, moveXp, adoptServerAction, sha256, verifyChain, notifPayload, mergeNotifs, mergeChat } from "./sync-core.js";
 
 class Offline extends Error {}
 const isOffline = (e) => e instanceof Offline;
@@ -144,5 +144,61 @@ describe("cadena de consentimientos", () => {
   it("detecta un registro quitado de en medio", async () => {
     const c = await chain(3);
     expect(await verifyChain([c[0], c[2]])).toBe(false);
+  });
+});
+
+describe("notificaciones en el servidor", () => {
+  it("notifPayload manda los campos propios y el resto en data", () => {
+    const p = notifPayload({ id: "a1", type: "survey", title: "¿Qué tal?", sub: "Responde", at: 5, read: false, sv: true, hid: "and@1", done: true });
+    expect(p).toEqual({ id: "a1", type: "survey", title: "¿Qué tal?", sub: "Responde", data: { hid: "and@1", done: true }, read: false, at: 5 });
+  });
+
+  it("mergeNotifs une por id, marca sv, propaga leídas y ordena de la más nueva a la más vieja", () => {
+    const local = [{ id: "l1", type: "xp", title: "local", at: 30, read: false }, { id: "s1", type: "xp", title: "ya subida", at: 10, read: false }];
+    const server = [{ id: "s1", type: "xp", title: "ya subida", at: 10, read: true }, { id: "s2", type: "survey", title: "otro dispositivo", sub: "", data: { hid: "x" }, at: 20, read: false }];
+    const out = mergeNotifs(local, server);
+    expect(out.map((n) => n.id)).toEqual(["l1", "s2", "s1"]);
+    expect(out[2]).toMatchObject({ read: true, sv: true });
+    expect(out[1]).toMatchObject({ hid: "x", sv: true });
+    expect(out[0].sv).toBeUndefined(); // la local aún no se subió
+  });
+
+  it("descarta las subidas que ya no están en el servidor (borradas en otro dispositivo) solo si la lista está completa", () => {
+    const local = [{ id: "gone", type: "xp", title: "x", at: 1, sv: true }, { id: "new", type: "xp", title: "y", at: 2 }];
+    expect(mergeNotifs(local, []).map((n) => n.id)).toEqual(["new"]);
+    const full = Array.from({ length: 3 }, (_, i) => ({ id: `s${i}`, type: "xp", title: "s", at: 10 + i }));
+    expect(mergeNotifs(local, full, { max: 3 }).map((n) => n.id)).toEqual(["s2", "s1", "s0"]); // recortada al tope
+  });
+
+  it("una notificación suelta del SSE (partial) no borra las demás", () => {
+    const local = [{ id: "a", type: "xp", title: "a", at: 1, sv: true }];
+    const out = mergeNotifs(local, [{ id: "b", type: "conn", title: "b", at: 2 }], { partial: true });
+    expect(out.map((n) => n.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("historial del Concierge en el servidor", () => {
+  const toLocal = (m) => (m.role === "user" ? { who: "me", html: m.content } : { who: "ai", html: m.content });
+
+  it("conserva los mensajes locales sin sid y pone los del servidor en orden", () => {
+    const local = [{ who: "ai", html: "Hola", at: 1 }, { who: "me", html: "vieja copia", sid: 7, at: 5 }];
+    const server = [{ id: 7, role: "user", content: "¿Qué sigue?", at: new Date(5).toISOString() }, { id: 8, role: "assistant", content: "La keynote", at: new Date(6).toISOString() }];
+    const out = mergeChat(local, server, toLocal);
+    expect(out).toEqual([{ who: "ai", html: "Hola", at: 1 }, { who: "me", html: "¿Qué sigue?", sid: 7, at: 5 }, { who: "ai", html: "La keynote", sid: 8, at: 6 }]);
+  });
+
+  it("quita las copias locales de mensajes que el servidor ya no tiene y respeta el tope", () => {
+    const local = [{ who: "me", html: "borrado", sid: 3, at: 2 }, { who: "ai", html: "local", at: 4 }];
+    expect(mergeChat(local, [], toLocal)).toEqual([{ who: "ai", html: "local", at: 4 }]);
+    const many = Array.from({ length: 50 }, (_, i) => ({ id: i + 1, role: "user", content: `m${i}`, at: new Date(100 + i).toISOString() }));
+    const out = mergeChat([], many, toLocal, 40);
+    expect(out).toHaveLength(40);
+    expect(out[39].html).toBe("m49");
+  });
+
+  it("dos mensajes con la misma hora mantienen el orden del servidor (pregunta antes que respuesta)", () => {
+    const t = new Date(9).toISOString();
+    const out = mergeChat([], [{ id: 1, role: "user", content: "p", at: t }, { id: 2, role: "assistant", content: "r", at: t }], toLocal);
+    expect(out.map((m) => m.who)).toEqual(["me", "ai"]);
   });
 });
