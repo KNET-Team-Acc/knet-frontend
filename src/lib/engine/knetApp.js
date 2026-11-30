@@ -1988,7 +1988,8 @@ export function bootKnetApp() {
      ai_unavailable) o cualquier error, devuelve null y el motor usa su contenido local sin mostrar error. */
   const aiReady = () => accountReady() && !!A.apiLinked;
   const plainText = (html) => { const d = document.createElement("div"); d.innerHTML = html; d.querySelectorAll("button:not(.cite)").forEach(x => x.remove()); return d.textContent.replace(/\s+/g, " ").trim(); };
-  const aiHtml = (t) => esc(t).replace(/\n{2,}/g, "<br><br>").replace(/\n/g, "<br>");
+  /* Texto de la IA → HTML: se escapa todo y solo se interpretan saltos de línea y **negritas** (el modelo a veces las usa) */
+  const aiHtml = (t) => esc(t).replace(/\*\*([^*\n]+?)\*\*/g, "<b>$1</b>").replace(/\n{2,}/g, "<br><br>").replace(/\n/g, "<br>");
   const aiFail = (what, e) => apiLog(isOffline(e) ? `IA no disponible (${what}); se usa la respuesta local` : `la IA no respondió (${what}); se usa la respuesta local`, e);
   async function aiConcierge(q) {
     if (!aiReady()) return null;
