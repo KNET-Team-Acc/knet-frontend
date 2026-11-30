@@ -5272,7 +5272,6 @@ export function bootKnetApp() {
     if (a === "frameon") { A.frame = v; save(); apiPatchProfile(["avatar"]); toast(`<b>Marco equipado</b>`, "star"); refresh(); return; }
     if (a === "frameoff") { A.frame = null; save(); apiPatchProfile(["avatar"]); refresh(); return; }
     if (a === "complete") { const m = missionPool().find(x => x.id === v); if (!m || A.done.includes(v)) return; award(() => A.done.push(v), m.xp, `Misión completada · ${m.title}`); apiRun({ t: "mission", id: v }); return; }
-    if (a === "nfc") { b.classList.remove("tapped"); void b.offsetWidth; b.classList.add("tapped"); setTimeout(() => award(() => {}, 25, "Toque NFC registrado", "nfc"), 120); return; }
     if (a === "flip") { b.classList.toggle("flipped"); return; }
     if (a === "avedit") { openAvatar(); return; }
     if (a === "pfedit") { editField = v; refresh(); const t2 = $("#pfe") || $("#pfeInts-q"); if (t2) { t2.focus(); if (t2.select) t2.select(); } return; }

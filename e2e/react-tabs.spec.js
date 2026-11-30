@@ -99,7 +99,7 @@ test("Mi perfil (React) se traduce al inglés", async ({ page }) => {
 /* ---- Misiones (React) ---- */
 const quests = (page) => page.locator('#appPanel [data-react-tab="quests"]');
 
-test("Misiones (React): insignias que se voltean, toque NFC con XP y la misión del avatar abre el editor", async ({ page }) => {
+test("Misiones (React): insignias que se voltean, sin «Simular toque NFC» y la misión del avatar abre el editor", async ({ page }) => {
   const api = await installMockApi(page);
   await seedSession(page);
   await page.goto("/#quests");
@@ -109,16 +109,14 @@ test("Misiones (React): insignias que se voltean, toque NFC con XP y la misión 
   const flip = quests(page).locator('[data-act="flip"]').first();
   await flip.click();
   await expect(flip).toHaveClass(/flipped/);
-  const xp0 = (await engineState(page)).xp;
-  await quests(page).locator('[data-act="nfc"]').click();
-  await expect.poll(async () => (await engineState(page)).xp).toBe(xp0 + 25);
-  await expect(quests(page).locator(".lvl-id .tabular")).toContainText(`${xp0 + 25} XP`);
-  await expect(flip).toHaveClass(/flipped/);
+  await expect(quests(page).locator('[data-act="nfc"]')).toHaveCount(0);
+  await expect(quests(page)).not.toContainText("Simular toque NFC");
   // Completar una misión la quita de la lista y suma su XP
   const first = quests(page).locator('[data-act="complete"]').first(), code = await first.getAttribute("data-v");
   await first.click();
   await expect(quests(page).locator(`[data-act="complete"][data-v="${code}"]`)).toHaveCount(0);
   expect((await engineState(page)).done).toContain(code);
+  await expect(flip).toHaveClass(/flipped/); // el repintado tras sumar XP no le quita «flipped»
   await quests(page).locator('.mission.special [data-act="avedit"]').click();
   await expect(page.locator("#m-avatar")).toBeVisible();
 });
