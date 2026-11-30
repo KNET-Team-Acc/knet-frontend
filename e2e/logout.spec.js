@@ -24,6 +24,8 @@ test("cerrar sesión: solo inicio de sesión (sin «Continuar como») y al volve
   await dismissOverlays(page, 800);
 
   await logout(page);
+  // knet-frontend#74: el aviso de cierre es solo «Sesión cerrada»
+  await expect(page.locator("#toasts .toast").last()).toHaveText("Sesión cerrada");
   await expectNoContinueAs(page);
   await expect(page.locator("#navLblL")).toHaveText("Iniciar sesión");
   await expect(page.locator(".cta-connect-lbl").first()).toHaveText("Iniciar sesión");
@@ -74,6 +76,27 @@ test("cerrar sesión: solo inicio de sesión (sin «Continuar como») y al volve
   expect(back.xp).toBe(320);
   expect(back.events).toContain("and");
   await expect(page.locator("#userChip")).toContainText("Paola");
+  // knet-frontend#74: solo el saludo, sin «Recuperamos tu progreso»
+  await expect(page.locator("#toasts .toast").last()).toHaveText("¡Hola de nuevo, Paola!");
+  await expect(page.locator("#toasts")).not.toContainText("Recuperamos");
+});
+
+test("en inglés: «Logged out» al cerrar sesión y «Welcome back» al volver (knet-frontend#74)", async ({ page }) => {
+  await installMockApi(page);
+  await seedSession(page);
+  await page.addInitScript(() => localStorage.setItem("knet-lang", "en"));
+  await page.goto("/#perfil");
+  await expect(page.locator("#appView")).toBeVisible();
+  await dismissOverlays(page, 800);
+  await logout(page);
+  await expect(page.locator("#toasts .toast").last()).toHaveText("Logged out");
+  await page.locator("[data-connect]:visible").first().click();
+  await page.fill("#au-email", "e2e@knet.test");
+  await page.fill("#au-pass", "clave-segura-1");
+  await page.click("#authSubmit");
+  await expect(page.locator("#appView")).toBeVisible();
+  await expect(page.locator("#toasts .toast").last()).toHaveText("Welcome back, Paola!");
+  await expect(page.locator("#toasts")).not.toContainText(/Recuperamos|progress/i);
 });
 
 test("cerrar sesión desde la actualización legal tampoco ofrece «Continuar como»", async ({ page }) => {

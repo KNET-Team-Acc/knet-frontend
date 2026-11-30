@@ -4988,7 +4988,7 @@ export function bootKnetApp() {
       b.classList.remove("closing");
       runId++; editField = null; A.connected = false; A.loggedOut = true; save(); applyProfile();
       if (hasSession()) api.logout(); // revoca el refresh token; el perfil local queda para la próxima vez
-      toast(`<b>Sesión cerrada</b><div class="text-[13px] text-mute">Tu perfil y tu progreso quedan guardados en este navegador.</div>`, "lock");
+      toast(`<b>${esc(t("logout.done"))}</b>`, "lock");
       showLanding();
     }, reduce ? 0 : 380);
   });
@@ -4996,7 +4996,7 @@ export function bootKnetApp() {
   const hasSaved = () => !A.connected && !!A.profile;
   function resumeSession(tab) {
     A.connected = true; save(); applyProfile(); syncFromApi();
-    toast(`<b>¡Hola de nuevo, ${esc(first(A.profile.name))}!</b><div class="text-[13px] text-mute">Recuperamos tu progreso: ${fmt(A.xp)} XP.</div>`, "check");
+    toast(`<b>${esc(t("hi.back").replace("{0}", first(A.profile.name)))}</b>`, "check");
     showTab(tab || curTab || "perfil");
   }
   /* ---- Cuenta KNET: login, registro, LinkedIn (OAuth real) y re-aceptación legal ----
@@ -5164,7 +5164,7 @@ export function bootKnetApp() {
       ...(admin ? { accountRole: "admin" } : {}) });
     applyProfile(); save(); syncFromApi();
     if (admin) { toast(`<b>${esc(t("adm.badge"))}</b><div class="text-[13px] text-mute">${esc(first(prof.name))}</div>`, "shield"); showTab("perfil"); return; }
-    toast(`<b>¡Hola de nuevo, ${esc(first(prof.name))}!</b><div class="text-[13px] text-mute">Recuperamos tu progreso: ${fmt(A.xp)} XP.</div>`, "check");
+    toast(`<b>${esc(t("hi.back").replace("{0}", first(prof.name)))}</b>`, "check");
     showTab("perfil");
   }
   /* LinkedIn real: guarda la aceptación de la pantalla de permiso y navega al OAuth del backend */
@@ -5201,7 +5201,7 @@ export function bootKnetApp() {
   $("#m-legalup").addEventListener("click", async (e) => {
     if (e.target.closest("[data-legaluplogout]")) {
       closeLegalUpdate(); afterLegal = null; runId++; A.connected = false; A.loggedOut = true; save(); applyProfile(); api.logout(); showLanding();
-      toast("<b>Sesión cerrada</b>", "lock"); return;
+      toast(`<b>${esc(t("logout.done"))}</b>`, "lock"); return;
     }
     const b = e.target.closest("[data-legalupaccept]"); if (!b || b.disabled) return;
     const er = $("#legalUpErr"), miss = [["#lu-tyc", "aceptar los Términos y condiciones"], ["#lu-priv", "autorizar la Política de privacidad"]].filter(([id]) => !$(id).checked);
