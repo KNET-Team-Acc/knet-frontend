@@ -232,3 +232,45 @@ test("directorio: el avatar o la tarjeta de un asistente abren su perfil con su 
   await expect(face.locator("svg.av-svg")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+/* Chat 1:1: la cabecera muestra la cara de la persona (foto › avatar › iniciales), igual que Mi red */
+test("chat: la cabecera muestra la foto o el avatar de la persona", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const AV = { gender: "hombre", skin: 2, hair: "ondulado", hairColor: 3, outfit: 1, acc: "ninguno", beard: false };
+  const uid = (n) => `eeeeeeee-0000-4000-8000-00000000000${n}`;
+  const photo = `/api/users/${uid(1)}/photo?v=1700000000000`;
+  const conns = [
+    peerConnection(61, "Olga Foto", uid(1), { face: { photoUrl: photo, avatar: null } }),
+    peerConnection(62, "Pablo Avatar", uid(2), { face: { photoUrl: null, avatar: AV } }),
+    peerConnection(63, "Rita Nada", uid(3), { face: { photoUrl: null, avatar: null } }),
+  ];
+  const api = await installMockApi(page, { connections: conns });
+  await seedSession(page);
+  await page.goto("/#red");
+  await waitSync(api);
+  const head = page.locator("#m-dm .dm-head .avatar");
+  const chat = async (c) => {
+    await page.locator(`#connsCard [data-cmsg="${peerKey(c)}"]`).click();
+    await expect(page.locator("#m-dm")).toBeVisible();
+    await expect(page.locator("#dmTitle")).toContainText(c.contact.name);
+  };
+  const close = async () => { await page.keyboard.press("Escape"); await expect(page.locator("#m-dm")).toBeHidden(); };
+
+  await chat(conns[0]);
+  await expect(head.locator("img.peer-photo")).toHaveAttribute("src", `${MOCK_API}${photo}`);
+  await close();
+  await chat(conns[1]);
+  await expect(head.locator("svg.av-svg")).toBeVisible();
+  await expect(head).toHaveClass(/has-avatar/);
+  // El avatar de la cabecera sigue abriendo el perfil, también con su cara
+  await head.click();
+  await expect(page.locator("#m-person")).toBeVisible();
+  await expect(page.locator("#m-person .person-id svg.av-svg")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await chat(conns[2]);
+  await expect(head.locator("img, svg")).toHaveCount(0);
+  await expect(head).toHaveText("RN");
+  await close();
+  expect(errors).toEqual([]);
+});
