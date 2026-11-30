@@ -510,6 +510,8 @@ export function bootKnetApp() {
   }
   /* Cara visible de la persona `k`: foto › avatar › iniciales. `extra` = datos frescos (directorio, solo en memoria) */
   function faceOf(k, extra) {
+    // Sin datos frescos: los del directorio del evento si la persona está en él (lista en memoria, GET /api/me/attendees)
+    if (!extra && typeof k === "string" && k.startsWith("u:") && att.list) extra = att.list.items.find(a => a.userId === k.slice(2));
     const p = (A.people && A.people[k]) || {}, x = extra ? peerFace(extra) : {};
     const ph = "photo" in x ? x.photo : p.photo, av = "avatar" in x ? cleanAvatar(x.avatar) : p.avatar ? cleanAvatar(p.avatar) : null;
     return { photo: ph && /^https?:\/\//.test(ph) ? ph : null, avatar: av };
@@ -1655,7 +1657,7 @@ export function bootKnetApp() {
     const status = personStatusChip(n);
     const C = 289;
     return `<div class="flex items-start justify-between gap-4">
-        <div class="person-id"><div class="avatar" style="width:60px;height:60px;font-size:20px;background:${avatarBg(idx)}">${m[0]}</div><div class="min-w-0"><span class="pcard-k">Perfil de match</span><h3 id="personName" data-k="${esc(n)}" class="font-display font-bold text-2xl leading-tight">${m[1]}</h3><div class="text-mute text-[14px]">${m[2]}</div><div style="margin-top:8px">${status}</div></div></div>
+        <div class="person-id">${personFace(n, "avatar", `width:60px;height:60px;font-size:20px;background:${avatarBg(idx)}`, m[0])}<div class="min-w-0"><span class="pcard-k">Perfil de match</span><h3 id="personName" data-k="${esc(n)}" class="font-display font-bold text-2xl leading-tight">${m[1]}</h3><div class="text-mute text-[14px]">${m[2]}</div><div style="margin-top:8px">${status}</div></div></div>
         <button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar perfil">${svg("x")}</button>
       </div>
       <div class="person-grid">
@@ -1938,7 +1940,7 @@ export function bootKnetApp() {
     const origin = q ? [q.lugar === "En persona" ? t("peer.viaQr").replace("{0}", q.lugar) : q.lugar, q.fecha && q.hora ? t("peer.when").replace("{0}", q.fecha).replace("{1}", q.hora) : q.hora || ""].filter(Boolean)
       : [isInbound(n) ? t("req.status") : c.via];
     return `<div class="flex items-start justify-between gap-4">
-        <div class="person-id"><span class="conn-av peer-av" style="--h:${hashStr(n) % 360}" aria-hidden="true">${esc(c.initials)}</span><div class="min-w-0"><span class="pcard-k">${esc(t(q && q.lugar === "En persona" ? "peer.kQr" : "peer.kConn"))}</span><h3 id="personName" data-k="${esc(n)}" class="font-display font-bold text-2xl leading-tight">${esc(c.name)}</h3><div class="text-mute text-[14px]">${esc(c.role)}</div><div style="margin-top:8px">${personStatusChip(n)}</div></div></div>
+        <div class="person-id">${personFace(n, "conn-av peer-av", `--h:${hashStr(n) % 360}`, esc(c.initials))}<div class="min-w-0"><span class="pcard-k">${esc(t(q && q.lugar === "En persona" ? "peer.kQr" : "peer.kConn"))}</span><h3 id="personName" data-k="${esc(n)}" class="font-display font-bold text-2xl leading-tight">${esc(c.name)}</h3><div class="text-mute text-[14px]">${esc(c.role)}</div><div style="margin-top:8px">${personStatusChip(n)}</div></div></div>
         <button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar perfil">${svg("x")}</button>
       </div>
       <div class="person-cols peer-cols">
@@ -2611,6 +2613,8 @@ export function bootKnetApp() {
     return { name, initials, role: m ? m[2] : q ? q.role : pend.headline || p.headline || "Asistente del evento", aff: m ? m[3] : null, match: !!m,
       via: q ? `QR · ${q.lugar}` : m ? "AI Concierge" : "Summit" };
   }
+  /* Cara de la persona en su tarjeta de perfil (#m-person): foto › avatar › iniciales, decorativa (el nombre va al lado) */
+  const personFace = (n, cls, style, initials) => avProf(n, cls, style, initials, false).replace("<span ", '<span aria-hidden="true" ');
   /* Avatar que abre el perfil (issue #39): botón accesible con nombre; sin ficha de la API queda decorativo */
   function avProf(n, cls, style, inner, on) {
     const f = faceOf(n); // otro usuario con foto o avatar guardados: se ven en lugar de sus iniciales (knet-frontend#68)

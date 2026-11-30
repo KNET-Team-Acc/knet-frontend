@@ -116,3 +116,54 @@ test("Mi red: foto, avatar o iniciales de cada persona según su cuenta (conexio
   await expect(av(conns[0])).toHaveText("AF");
   expect(errors).toEqual([]);
 });
+
+/* La tarjeta de perfil (#m-person) muestra la cara de la persona con la misma regla que Mi red: foto › avatar › iniciales.
+   Si la conexión no trae la cara (backend anterior) pero la persona está en el directorio del evento, se usa la de allí. */
+test("tarjeta de perfil: foto, avatar o iniciales al abrirla desde Mi red (y avatar del directorio del evento)", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const AV = { gender: "hombre", skin: 3, hair: "corto", hairColor: 0, outfit: 2, acc: "credencial", beard: true };
+  const uid = (n) => `cccccccc-0000-4000-8000-00000000000${n}`;
+  const photo = `/api/users/${uid(1)}/photo?v=1700000000000`;
+  const conns = [
+    peerConnection(51, "Irene Foto", uid(1), { face: { photoUrl: photo, avatar: AV } }),
+    peerConnection(52, "Jorge Avatar", uid(2), { face: { photoUrl: null, avatar: AV } }),
+    peerConnection(53, "Karen Nada", uid(3), { face: { photoUrl: null, avatar: null } }),
+    peerConnection(54, "Luis Directorio", uid(4)), // la conexión no trae foto ni avatar
+  ];
+  const attendees = [{ userId: uid(4), name: "Luis Directorio", initials: "LD", headline: "CTO · Logística", industry: "tech", interests: [], photoUrl: null, avatar: AV }];
+  const api = await installMockApi(page, { connections: conns, attendees });
+  await seedSession(page);
+  await page.goto("/#red");
+  await waitSync(api);
+  const t = page.locator('#appPanel [data-react-tab="red"]');
+  await expect(t.locator("#attendeesCard .att")).toHaveCount(1);
+  const face = page.locator("#m-person .person-id > :first-child");
+  const open = async (c) => {
+    await t.locator(`#connsCard [data-avprof="${peerKey(c)}"]`).click();
+    await expect(page.locator("#m-person")).toBeVisible();
+    await expect(page.locator("#personName")).toHaveText(c.contact.name);
+  };
+  const close = async () => { await page.keyboard.press("Escape"); await expect(page.locator("#m-person")).toBeHidden(); };
+
+  await open(conns[0]);
+  await expect(face.locator("img.peer-photo")).toHaveAttribute("src", `${MOCK_API}${photo}`);
+  await expect(face.locator(".av-svg")).toHaveCount(0);
+  await expect(face).toHaveAttribute("aria-hidden", "true");
+  await close();
+
+  await open(conns[1]);
+  await expect(face.locator("svg.av-svg")).toBeVisible();
+  await expect(face).toHaveClass(/has-avatar/);
+  await close();
+
+  await open(conns[2]);
+  await expect(face.locator("img, svg")).toHaveCount(0);
+  await expect(face).toHaveText("KN");
+  await close();
+
+  await open(conns[3]);
+  await expect(face.locator("svg.av-svg")).toBeVisible();
+  await close();
+  expect(errors).toEqual([]);
+});
