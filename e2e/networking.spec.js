@@ -374,6 +374,36 @@ test("notificación de encuesta: abre la encuesta de esa sesión y queda resuelt
   await expect(page.locator("#notifPanel [data-nsurvey]")).toHaveCount(0);
 });
 
+test("notificación de solicitud de conexión: lleva a «Mis conexiones» con el foco en «Aceptar»", async ({ page }) => {
+  const api = await installMockApi(page, { contacts: [contact()] });
+  const title = `${MATCH} quiere conectar contigo`, sub = "Acepta o rechaza la solicitud en Mi red";
+  await seedSession(page, { extra: { inbound: { [MATCH]: { at: Date.now(), from: "match" } },
+    notifs: [{ id: "r1", type: "conn", title, sub, at: Date.now(), read: false, n: MK, req: true },
+      { id: "r0", type: "conn", title, sub, at: Date.now() - 60_000, read: true, n: MK }] } }); // r0: anterior, sin «req»
+  await page.goto("/#perfil");
+  await waitSync(api);
+
+  for (const id of ["r1", "r0"]) {
+    await page.goto("/#perfil");
+    await page.locator("#notifBtn").click();
+    const item = page.locator(`#notifPanel .notif-item[data-nk="${MK}"]`).nth(id === "r1" ? 0 : 1);
+    await expect(item).toHaveAttribute("data-ntarget", "connsCard");
+    await item.click();
+    await expect(page).toHaveURL(/#red$/);
+    await expect(page.locator("#connsCard")).toBeInViewport();
+    await expect(page.locator(`#connsCard [data-inacc="${MK}"]`)).toBeFocused();
+  }
+
+  // Ya aceptada: la notificación sigue llevando a «Mis conexiones» (foco en el título de la tarjeta)
+  await page.locator(`#connsCard [data-inacc="${MK}"]`).click();
+  await expect(page.locator("#inboundSec")).toHaveCount(0);
+  await page.goto("/#perfil");
+  await page.locator("#notifBtn").click();
+  await page.locator(`#notifPanel .notif-item[data-nk="${MK}"]`).first().click();
+  await expect(page.locator("#connsCard")).toBeInViewport();
+  await expect(page.locator("#connsCard .pcard-t")).toBeFocused();
+});
+
 /* ---- Intereses: buscador, categorías y propios (4d) ---- */
 test("intereses: el buscador filtra, se agrega uno propio y se respeta el límite de 5", async ({ page }) => {
   const api = await installMockApi(page);

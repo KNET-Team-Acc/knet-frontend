@@ -1749,7 +1749,7 @@ export function bootKnetApp() {
     // inboundGone solo frena la solicitud automática del catálogo: una persona real puede volver a pedirlo
     if (!n || isConn(n) || inboundOf(n) || (data.from !== "api" && (A.inboundGone || []).includes(n))) return false;
     (A.inbound ||= {})[n] = { at: Date.now(), ...data }; save();
-    notify("conn", t("req.notif").replace("{0}", nm(n)), t("req.notifSub"), { n });
+    notify("conn", t("req.notif").replace("{0}", nm(n)), t("req.notifSub"), { n, req: true });
     toast(`<b>${esc(t("req.notif").replace("{0}", nm(n)))}</b><div class="text-[13px] text-mute">${esc(t("req.notifSub"))}</div>`, "users");
     refresh(); if (personOpenFor(n)) openPerson(n);
     return true;
@@ -4348,7 +4348,9 @@ export function bootKnetApp() {
     notifPanel.innerHTML = `<div class="notif-h"><b>Notificaciones</b>${list.length ? `<button type="button" class="notif-clear" data-nclear>Borrar todo</button>` : ""}</div>
       <div class="notif-list">${list.length ? list.map(x => { const T = NOTIF_T[x.type] || NOTIF_T.xp;
         const sv = x.type === "survey" && x.hid, svDone = sv && (x.done || !!(A.surveys || {})[x.hid]);
-        const target = sv && !svDone ? `data-nsurvey="${esc(x.hid)}"` : `data-ngo="${T.go}"`;
+        // Solicitud de conexión recibida (req; las anteriores solo traen n): lleva a «Mis conexiones», donde se acepta
+        const isReq = x.type === "conn" && x.n && (x.req || x.title === t("req.notif").replace("{0}", nm(x.n)));
+        const target = sv && !svDone ? `data-nsurvey="${esc(x.hid)}"` : isReq ? `data-ngo="red" data-ntarget="connsCard" data-nk="${esc(x.n)}"` : `data-ngo="${T.go}"`;
         return `<button type="button" class="notif-item ${x.read ? "" : "new"} ${svDone ? "done" : ""}" ${target} style="--c:${T.c}"><span class="notif-ic">${x.type === "level" ? lvlBadge(lvl(), 30) : svg(svDone ? "check" : T.ic)}</span><span class="min-w-0"><span class="notif-t">${esc(x.title)}</span><span class="notif-s">${svDone ? t("notif.svDone") : esc(x.sub || "")}</span><span class="notif-a">${agoTxt(x.at)}</span></span></button>`; }).join("")
         : `<div class="notif-empty">${svg("check")}<span>No tienes notificaciones todavía. Aquí verás tus XP, subidas de nivel, conexiones y recordatorios de eventos.</span></div>`}</div>`;
   }
@@ -4363,7 +4365,10 @@ export function bootKnetApp() {
     if (e.target.closest("[data-nclear]")) { const had = (A.notifs || []).some(x => x.sv); A.notifs = []; save(); renderNotifPanel(); renderNotifCount(); if (had) apiRun({ t: "notifclear", id: "all" }, { localQueue: false }); return; }
     const sv = e.target.closest("[data-nsurvey]");
     if (sv) { const hid = sv.dataset.nsurvey; closeNotif(); showTab("miseventos"); if ((A.history || []).some(h => h.id === hid)) openSurvey(hid); return; }
-    const it = e.target.closest("[data-ngo]"); if (it) { closeNotif(); showTab(it.dataset.ngo); }
+    const it = e.target.closest("[data-ngo]"); if (!it) return;
+    closeNotif(); showTab(it.dataset.ngo, it.dataset.ntarget);
+    const k = it.dataset.nk; // solicitud aún pendiente: el foco va a su «Aceptar» (si ya se resolvió, al título de la tarjeta)
+    if (k) requestAnimationFrame(() => { const b = document.querySelector(`#connsCard [data-inacc="${CSS.escape(k)}"]`) || $("#connsCard .pcard-t"); if (b) b.focus({ preventScroll: true }); });
   });
   document.addEventListener("click", (e) => { if (!notifPanel.hidden && !e.target.closest("#notifWrap")) closeNotif(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !notifPanel.hidden) { closeNotif(); notifBtn.focus(); } });
