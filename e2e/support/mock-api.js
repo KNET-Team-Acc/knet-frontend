@@ -293,7 +293,8 @@ export async function installMockApi(page, opts = {}) {
     // Solicitud a un contacto del catálogo (queda pendiente; source qr = aceptada con +100 XP)
     if (path === "/api/me/connections" && method === "POST" && body.peerUserId) {
       // Solicitud a otro usuario real (knet-backend#24): pendiente, sin XP; si la otra persona ya te lo pidió, se aceptan
-      const a = (opts.attendees || []).find((x) => x.userId === body.peerUserId);
+      // opts.peers: usuarios que existen pero no salen en la página del directorio (p. ej. solo en el ranking)
+      const a = [...(opts.attendees || []), ...(opts.peers || [])].find((x) => x.userId === body.peerUserId);
       if (!a) return json(404, { error: "not_found", message: "No existe el usuario" });
       const cur = state.connections.find((c) => c.contact.userId === body.peerUserId);
       if (cur && cur.status === "accepted") return json(409, { error: "already_connected" });

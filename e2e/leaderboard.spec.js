@@ -56,3 +56,43 @@ test("ranking sin el endpoint (backend anterior): solo tú y sin pestañas", asy
   await expect(card).toContainText("El ranking se llena con asistentes reales");
   await expect(card.locator("[data-lbscope]")).toHaveCount(0);
 });
+
+/* El nombre de otro asistente en el ranking abre su tarjeta de perfil: con los datos del directorio (cargo, intereses y
+   foto/avatar) si está en él y, si no, con lo del ranking; «Enviar solicitud» hace la solicitud real por peerUserId. */
+test("ranking: el nombre de un asistente abre su perfil con su cara y se puede conectar desde ahí", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const AV = { gender: "mujer", skin: 1, hair: "largo", hairColor: 1, outfit: 0, acc: "gafas", beard: false };
+  const attendees = [{ userId: SARA.userId, name: SARA.name, initials: "SN", headline: "Data Lead · Rappi", industry: "tech", interests: ["Datos"], photoUrl: null, avatar: AV }];
+  const peers = [{ userId: TOMAS.userId, name: TOMAS.name, headline: "" }]; // existe, pero no está en la página del directorio
+  const api = await installMockApi(page, { leaderboard: { event: [SARA, TOMAS], connections: [] }, attendees, peers });
+  await seedSession(page);
+  await page.goto("/#quests");
+  await waitSync(api);
+  const card = page.locator("#lbCard"), modal = page.locator("#m-person"), face = modal.locator(".person-id > :first-child");
+  await expect(card.locator(".lb-row")).toHaveCount(3);
+  await expect(card.locator(".lb-row.me [data-avprof]")).toHaveCount(0); // tu fila no abre nada
+
+  // Sara está en el directorio: cargo, intereses y avatar
+  await expect.poll(() => api.log.some((r) => r.path === "/api/me/attendees")).toBe(true);
+  await card.locator(`[data-avprof="u:${SARA.userId}"]`).click();
+  await expect(modal).toBeVisible();
+  await expect(page.locator("#personName")).toHaveText("Sara Núñez");
+  await expect(modal).toContainText("Data Lead · Rappi");
+  await expect(modal).toContainText("Datos");
+  await expect(face.locator("svg.av-svg")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(modal).toBeHidden();
+
+  // Tomás solo está en el ranking: su tarjeta abre igual (con teclado) y conectar envía la solicitud real
+  const tomas = card.locator(`[data-avprof="u:${TOMAS.userId}"]`);
+  await tomas.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#personName")).toHaveText("Tomás Rey");
+  await expect(face).toHaveText("TR");
+  await modal.locator('[data-pact="connect"]').click();
+  await expect.poll(() => api.peerRequests.length).toBe(1);
+  expect(api.peerRequests[0]).toMatchObject({ peerUserId: TOMAS.userId, source: "request" });
+  await expect(page.locator("#personStatus")).toContainText("Solicitud enviada");
+  expect(errors).toEqual([]);
+});

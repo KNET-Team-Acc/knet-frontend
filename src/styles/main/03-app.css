@@ -68,6 +68,10 @@ body.is-app .team-sec { margin-top: 24px !important; }
 .badge-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
 .lb-row { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; font-size: 14px; border: 1px solid transparent; }
 .lb-row.me { background: rgba(161,0,255,.14); border-color: rgba(161,0,255,.45); }
+/* Nombre de otro asistente en el ranking: abre su perfil */
+.lb-who { all: unset; cursor: pointer; margin-right: 4px; border-radius: 4px; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color .15s ease; }
+.lb-who:hover { text-decoration-color: currentColor; }
+.lb-who:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
 .lb-seg { margin-bottom: 10px; }
 .lb-pos { font-family: var(--f-mono); color: var(--muted); }
 .chat-log { display: flex; flex-direction: column; gap: 10px; height: clamp(300px, 46vh, 440px); overflow-y: auto; padding-right: 4px; overscroll-behavior: contain; }

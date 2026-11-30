@@ -169,7 +169,10 @@ function Leaderboard({ b }) {
         {b.rows.map((r) => (
           <div key={`${r.pos}-${r.n}-${r.me}`} className={`lb-row ${r.me ? "me" : ""}`} role="listitem">
             <span className="lb-pos tabular">{`#${r.pos}`}</span>
-            <span className={`min-w-0 ${r.me ? "font-semibold" : ""}`}>{`${r.n} `}<span className="text-mute text-[12px] font-normal">{`· ${r.lv}`}</span></span>
+            <span className={`min-w-0 ${r.me ? "font-semibold" : ""}`}>
+              {r.k ? <button type="button" className="lb-who" data-avprof={r.k} aria-label={r.label} title={r.label}>{r.n}</button> : `${r.n} `}
+              <span className="text-mute text-[12px] font-normal">{`· ${r.lv}`}</span>
+            </span>
             <span className={`mono tabular text-[13px] ${r.me ? "" : "text-mute"}`}>{`${r.x} XP`}</span>
           </div>
         ))}

@@ -286,6 +286,7 @@ export function bootKnetApp() {
     for (const ind of Object.keys(IND)) { const m = (IND[ind].matches || []).find(x => x[5] === k); if (m) return m[1]; }
     const q = (A.qrConn || []).find(x => x.key === k); if (q && q.name) return q.name;
     const a = attOf(k); if (a) return apiTxt(a.name, 120) || "Asistente de KNET"; // directorio del evento (en memoria)
+    const r = lbOf(k); if (r) return r.n; // ranking del evento (en memoria)
     return isLegacyKey(k) ? k.slice(2) : /^[uc]:/.test(k) ? "Asistente de KNET" : String(k);
   }
   /* Valor de un botón pintado antes de knet-frontend#33 (p. ej. en el historial del Concierge): nombre → clave */
@@ -1083,6 +1084,9 @@ export function bootKnetApp() {
      orden se recalcula al instante al completar una misión; el resto se refresca en cada sync o al minuto. */
   const lb = { scope: "event", data: {}, at: {}, loading: {}, err: {}, missing: false };
   const lbKey = (ev, scope) => ev + "|" + scope;
+  /* Fila del ranking (cualquier scope cargado) de la persona `n` (u:<userId>) o null: para abrir su perfil desde #lbCard */
+  const lbOf = (n) => { if (typeof n !== "string" || !n.startsWith("u:")) return null; const id = n.slice(2);
+    for (const d of Object.values(lb.data)) { const e = d && d.entries.find(x => x.id === id && !x.me); if (e) return e; } return null; };
   const lbOn = () => attReady() && !lb.missing && !!attEvent();
   const lbStale = (scope) => { const k = lbKey(attEvent(), scope); return !lb.loading[k] && Date.now() - (lb.at[k] || 0) > 60000; };
   async function loadLeaderboard(scope = lb.scope, force) {
@@ -1596,10 +1600,12 @@ export function bootKnetApp() {
     // Ranking de asistentes (#lbCard)
     const on = lbOn(), scope = on ? lb.scope : "event", ev = on ? evById(attEvent()) : null;
     if (on) ["event", scope].forEach(s => { if (lbStale(s)) setTimeout(() => loadLeaderboard(s), 0); });
+    if (on) setTimeout(() => loadAttendees(), 0); // cargo, intereses y cara de quien abras desde el ranking (caché de 60 s)
     const bd = board(scope), me = bd.rows.find(r => r.me), err = on && !bd.live ? lb.err[lbKey(attEvent(), scope)] : null;
     const board_ = { evName: ev ? ev.name : "Summit 2026", chip: bd.total > 1 ? `#${me.pos} de ${bd.total}` : "Solo tú por ahora", seg: on, scope,
       tabs: [["event", "trophy", t("lb.event")], ["connections", "users", t("lb.conns")]], aria: t("lb.scopeAria"),
-      rows: bd.rows.filter((r, i) => i < 5 || r.me).map(r => ({ pos: r.pos, n: r.n, lv: t("lb.level").replace("{0}", r.lv), x: fmt(r.x), me: !!r.me })),
+      rows: bd.rows.filter((r, i) => i < 5 || r.me).map(r => ({ pos: r.pos, n: r.n, lv: t("lb.level").replace("{0}", r.lv), x: fmt(r.x), me: !!r.me,
+        k: !r.me && r.id ? "u:" + r.id : null, label: !r.me && r.id ? t("dm.profile").replace("{0}", r.n) : "" })), // k: abre su perfil (data-avprof)
       empty: bd.total > 1 ? null : err ? { kind: "msg", text: t("lb.err." + err) } : on && !bd.live ? { kind: "msg", text: t("lb.loading") }
         : scope === "connections" ? { kind: "conns", title: t("lb.connEmpty"), text: t("lb.connEmptySub"), go: t("lb.connGo") } : { kind: "solo" } };
     // Misiones grupales (#groupCard; las acciones data-gm las atiende el motor)
@@ -1879,7 +1885,8 @@ export function bootKnetApp() {
           cancelAria: t("req.cancelAria").replace("{0}", name), connectAria: t("att.connectAria").replace("{0}", name) }; }) };
   }
   function connectAttendee(userId, fromCard) {
-    const ev = att.list && att.list.ev, a = att.list && att.list.items.find(x => x.userId === userId); if (!a) return;
+    const r = lbOf("u:" + userId), a = (att.list && att.list.items.find(x => x.userId === userId)) || (r && { userId, name: r.n, headline: "", interests: [] }); if (!a) return;
+    const ev = (att.list && att.list.items.includes(a) && att.list.ev) || attEvent();
     const n = personKey({ userId }); if (isConn(n) || isPending(n) || isInbound(n)) return;
     const p = rememberPerson(n, { name: a.name, headline: a.headline, initials: a.initials, userId, interests: a.interests, ...peerFace(a) });
     (A.requests ||= {})[n] = { status: "pending", at: Date.now(), real: true, userId, via: "dir", headline: apiTxt(a.headline, 160) };
@@ -1938,9 +1945,9 @@ export function bootKnetApp() {
     return `${main}${coffeeBtn}${ask ? `<button type="button" class="btn btn-ghost btn-sm" data-pact="ask" data-v="${esc(n)}">${svg("bot")}¿Cómo me presento?</button>` : ""}`;
   }
   /* Ficha básica de alguien sin perfil en la API (conectado por QR, el directorio o una solicitud): los datos que hay */
-  const hasPeerCard = (n) => isConn(n) || !!qrPerson(n) || isInbound(n) || isPending(n) || !!attOf(n); // también desde el directorio (knet-frontend#67)
+  const hasPeerCard = (n) => isConn(n) || !!qrPerson(n) || isInbound(n) || isPending(n) || !!attOf(n) || !!lbOf(n); // también desde el directorio (knet-frontend#67) y el ranking
   function peerHTML(n) {
-    const c = connInfo(n), q = qrPerson(n), src = q || inboundOf(n) || (A.people || {})[n] || {}, a = attOf(n);
+    const c = connInfo(n), q = qrPerson(n), src = q || inboundOf(n) || (A.people || {})[n] || {}, a = attOf(n) || lbOf(n);
     let ints = (Array.isArray(src.interests) ? src.interests : []).filter(Boolean);
     if (!ints.length && a && Array.isArray(a.interests)) ints = a.interests.map(x => apiTxt(x, 60)).filter(Boolean); // los del directorio
     const origin = q ? [q.lugar === "En persona" ? t("peer.viaQr").replace("{0}", q.lugar) : q.lugar, q.fecha && q.hora ? t("peer.when").replace("{0}", q.fecha).replace("{1}", q.hora) : q.hora || ""].filter(Boolean)
@@ -1967,7 +1974,7 @@ export function bootKnetApp() {
     if (!match && !hasPeerCard(n)) { toast(`<b>${esc(t("peer.none").replace("{0}", nm(n)))}</b><div class="text-[13px] text-mute">${esc(t("peer.noneSub"))}</div>`, "info"); return; }
     $("#personBody").innerHTML = match ? personHTML(n) : peerHTML(n); if ($("#m-person").hidden) openModal("person"); }
   $("#m-person").addEventListener("click", (e) => { const b = e.target.closest("[data-pact]"); if (!b) return; const n = b.dataset.v;
-    if (b.dataset.pact === "connect") { const a = !matchOf(n) && attOf(n); if (a) connectAttendee(a.userId, true); else connectMatch(n); } // usuario del directorio: solicitud real
+    if (b.dataset.pact === "connect") { if (!matchOf(n) && (attOf(n) || lbOf(n))) connectAttendee(n.slice(2), true); else connectMatch(n); } // usuario del directorio o del ranking: solicitud real
     if (b.dataset.pact === "cancel") cancelRequest(n);
     if (b.dataset.pact === "accept") acceptInbound(n);
     if (b.dataset.pact === "decline") declineInbound(n);
@@ -2053,10 +2060,10 @@ export function bootKnetApp() {
   function renderDm() {
     const n = dmFor, name = nm(n), d = IND[A.ind], q = qrPerson(n), m = matchOf(n) || [initialsOf(name), name, q ? q.role + " · conectado por QR" : connInfo(n).role], idx = Math.max(0, d.matches.indexOf(m)), msgs = (A.dms || {})[n] || [], real = isRealPeer(n);
     // El avatar y el nombre abren el perfil: la ficha del match o la básica (QR, directorio)
-    const prof = !!matchOf(n) || hasPeerCard(n);
+    const prof = !!matchOf(n) || hasPeerCard(n), face = faceInner(n, esc(m[0])); // foto › avatar › iniciales (como en Mi red)
     const who = prof ? `<button type="button" class="dm-who" data-dmprof aria-label="${esc(t("dm.profile").replace("{0}", name))}">${esc(name)}</button>` : esc(name);
     $("#dmBody").innerHTML = `
-      <div class="mh dm-head"><div class="person-id"><div class="avatar ${prof ? "dm-av-link" : ""}" ${prof ? `data-dmprof aria-hidden="true" title="${esc(t("dm.profile").replace("{0}", name))}"` : ""} style="width:44px;height:44px;background:${avatarBg(idx)}">${m[0]}</div><div class="min-w-0"><h3 id="dmTitle" class="font-display font-bold text-[18px] leading-tight">${who}</h3><div class="text-[12.5px] text-mute">${esc(m[2])}</div><div class="dm-online"><span></span>En el Summit ahora</div></div></div>
+      <div class="mh dm-head"><div class="person-id"><div class="avatar${face.cls} ${prof ? "dm-av-link" : ""}" ${prof ? `data-dmprof aria-hidden="true" title="${esc(t("dm.profile").replace("{0}", name))}"` : ""} style="width:44px;height:44px;background:${avatarBg(idx)}">${face.inner}</div><div class="min-w-0"><h3 id="dmTitle" class="font-display font-bold text-[18px] leading-tight">${who}</h3><div class="text-[12.5px] text-mute">${esc(m[2])}</div><div class="dm-online"><span></span>En el Summit ahora</div></div></div>
         <button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar chat">${svg("x")}</button></div>
       <div class="chat-log dm-log" id="dmLog" aria-live="polite">${msgs.length ? "" : `<div class="dm-empty">${svg("msg")}<span>Ya están conectados. Rompe el hielo con un mensaje.</span></div>`}${msgs.map(x => `<div class="bubble ${x.who === "me" ? "me" : "ai"}">${esc(x.text)}<span class="dm-time">${new Date(x.at).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })}</span></div>`).join("")}</div>
       ${real ? dmCoffeeHTML(n) : ""}
@@ -2616,17 +2623,22 @@ export function bootKnetApp() {
   function connInfo(n) {
     const m = matchOf(n), q = qrPerson(n), pend = (A.inbound || {})[n] || (A.requests || {})[n] || {}, p = (A.people || {})[n] || {}, name = nm(n);
     const initials = m ? m[0] : name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
-    const a = !m && !q ? attOf(n) : null; // persona del directorio del evento
-    return { name, initials, role: m ? m[2] : q ? q.role : pend.headline || p.headline || (a && apiTxt(a.headline, 160)) || "Asistente del evento", aff: m ? m[3] : null, match: !!m,
+    const a = !m && !q ? attOf(n) || lbOf(n) : null; // persona del directorio o del ranking del evento
+    return { name, initials, role: m ? m[2] : q ? q.role : pend.headline || p.headline || (a && apiTxt(a.headline || "", 160)) || "Asistente del evento", aff: m ? m[3] : null, match: !!m,
       via: q ? `QR · ${q.lugar}` : m ? "AI Concierge" : a && !isConn(n) ? t("att.place") : "Summit" };
   }
   /* Cara de la persona en su tarjeta de perfil (#m-person): foto › avatar › iniciales, decorativa (el nombre va al lado) */
   const personFace = (n, cls, style, initials) => avProf(n, cls, style, initials, false).replace("<span ", '<span aria-hidden="true" ');
   /* Avatar que abre el perfil (issue #39): botón accesible con nombre; sin ficha de la API queda decorativo */
-  function avProf(n, cls, style, inner, on) {
+  /* Contenido y clases extra de la cara de `n`: foto › avatar › `initials` (HTML ya escapado) */
+  function faceInner(n, initials) {
     const f = faceOf(n); // otro usuario con foto o avatar guardados: se ven en lugar de sus iniciales (knet-frontend#68)
-    if (f.photo) { inner = `<img class="peer-photo" src="${esc(f.photo)}" alt="" decoding="async" loading="lazy">`; cls += " has-photo"; }
-    else if (f.avatar) { inner = avatarSVG(f.avatar, 64); cls += " has-photo has-avatar"; }
+    if (f.photo) return { inner: `<img class="peer-photo" src="${esc(f.photo)}" alt="" decoding="async" loading="lazy">`, cls: " has-photo" };
+    if (f.avatar) return { inner: avatarSVG(f.avatar, 64), cls: " has-photo has-avatar" };
+    return { inner: initials, cls: "" };
+  }
+  function avProf(n, cls, style, inner, on) {
+    const fc = faceInner(n, inner); inner = fc.inner; cls += fc.cls;
     return on ? `<button type="button" class="${cls} av-prof" data-avprof="${esc(n)}" aria-label="${esc(t("dm.profile").replace("{0}", nm(n)))}" title="${esc(t("dm.profile").replace("{0}", nm(n)))}" style="${style}">${inner}</button>`
       : `<span class="${cls}" style="${style}">${inner}</span>`;
   }
