@@ -54,3 +54,17 @@ test("legal_outdated: no se entra al panel hasta aceptar", async ({ page }) => {
   const acc = api.consents.find((c) => c.type === "aceptacion");
   expect(acc.payload.documents.map((d) => d.id).sort()).toEqual(["privacidad", "terminos"]);
 });
+
+test("la cuenta admin entra directo a su panel, sin el onboarding de asistente", async ({ page }) => {
+  await installMockApi(page, { user: { accountRole: "admin", name: "Admin KNET", role: "", seniority: "", interests: [], industry: null } });
+  await page.addInitScript(() => localStorage.setItem("knet-storage-pref", JSON.stringify({ preferencias: false })));
+  await page.goto("/");
+  await page.locator("[data-connect]:visible").first().click();
+  await page.locator("[data-authtab=login]").click();
+  await page.fill("#au-email", "e2e@knet.test");
+  await page.fill("#au-pass", "clave-segura-1");
+  await page.click("#authSubmit");
+  await expect(page.locator("#appView")).toBeVisible();
+  await expect(page.locator("#m-mcp")).toBeHidden();
+  await expect(page.locator("#sideMe")).toContainText("Admin de KNET");
+});

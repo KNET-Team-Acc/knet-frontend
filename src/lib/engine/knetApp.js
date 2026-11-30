@@ -5124,7 +5124,10 @@ export function bootKnetApp() {
     const ind = IND[user.industry] ? user.industry : "tech", fs = user.fieldSources || {};
     const prof = { name: user.name || "", role: user.role || "", company: user.company || "", seniority: user.seniority || "", interests: (user.interests || []).slice(0, 5), location: user.location || "",
       src: Object.fromEntries(P_FIELDS.map(f => [f, API_SRC.includes(fs[f]) ? fs[f] : "manual"])) };
-    const complete = prof.name && prof.role && prof.seniority && prof.interests.length;
+    // La cuenta admin es solo de gestión (isAdminMode): no pasa por el onboarding de asistente ni suma XP
+    const admin = user.accountRole === "admin";
+    if (admin) { prof.name = prof.name || "Admin KNET"; prof.role = prof.role || t("adm.role"); }
+    const complete = admin || (prof.name && prof.role && prof.seniority && prof.interests.length);
     if (!complete) {
       runId++; A = fresh(ind); // el formulario parte de lo que hay en la cuenta
       consentGiven = { at: new Date(), p: Promise.resolve(), via: opts.linkedin ? "linkedin" : "registro" };
@@ -5133,8 +5136,10 @@ export function bootKnetApp() {
       showProfileForm({ ...prof, ind }, P_FIELDS.filter(f => fs[f] === "mcp"));
       return;
     }
-    runId++; A = fresh(ind); Object.assign(A, { connected: true, accountId: user.id, accountEmail: user.email, profile: prof, xp: user.xp || 0, xpLocal: 0, apiLinked: true });
+    runId++; A = fresh(ind); Object.assign(A, { connected: true, accountId: user.id, accountEmail: user.email, profile: prof, xp: user.xp || 0, xpLocal: 0, apiLinked: true,
+      ...(admin ? { accountRole: "admin" } : {}) });
     applyProfile(); save(); syncFromApi();
+    if (admin) { toast(`<b>${esc(t("adm.badge"))}</b><div class="text-[13px] text-mute">${esc(first(prof.name))}</div>`, "shield"); showTab("perfil"); return; }
     toast(`<b>¡Hola de nuevo, ${esc(first(prof.name))}!</b><div class="text-[13px] text-mute">Recuperamos tu progreso: ${fmt(A.xp)} XP.</div>`, "check");
     showTab("perfil");
   }
