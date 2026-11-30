@@ -1097,6 +1097,10 @@ mark.todo { background: rgba(255,196,0,.18); color: var(--t-gold); border: 1px d
 .banner-av.av-frame > :not(.banner-av-edit) { position: relative; z-index: 1; }
 .banner-av .banner-av-edit { z-index: 5; }
 .chip-av.frame-vip::after { width: 13px; height: 13px; font-size: 8px; top: -6px; right: -6px; }
+/* Marco de otro usuario (Mi red, directorio, perfil, chat): el círculo no recorta el anillo; la foto y el avatar ya son redondos */
+.has-photo.av-frame { overflow: visible; }
+.has-photo.av-frame > .peer-photo, .has-photo.av-frame .av-svg { border-radius: 50%; }
+.conn-av.av-frame.frame-vip::after, .cc-av.av-frame.frame-vip::after { width: 15px; height: 15px; font-size: 9px; top: -7px; right: -6px; }
 .rw-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .rw { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px 12px 14px; border-radius: 18px; text-align: center; border: 1px solid var(--line); background: rgba(var(--w-rgb),.03); transition: transform .2s, border-color .2s, box-shadow .2s; }
 .rw:hover, .rw:focus-within, .rw:focus-visible { transform: translateY(-3px); border-color: rgba(161,0,255,.55); box-shadow: 0 14px 30px -18px rgba(161,0,255,.9); }

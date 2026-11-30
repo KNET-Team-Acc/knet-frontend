@@ -268,9 +268,59 @@ test("chat: la cabecera muestra la foto o el avatar de la persona", async ({ pag
   await expect(page.locator("#m-person")).toBeVisible();
   await expect(page.locator("#m-person .person-id svg.av-svg")).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page.locator("#m-person")).toBeHidden(); // si no, el modal tapa la lista y el clic siguiente espera
   await chat(conns[2]);
   await expect(head.locator("img, svg")).toHaveCount(0);
   await expect(head).toHaveText("RN");
   await close();
+  expect(errors).toEqual([]);
+});
+
+/* Marco equipado de otras personas (lo que desbloquearon con XP; el servidor ya filtra lo que no alcanzan, knet-backend#39):
+   se ve alrededor de su avatar o foto en Mi red, el directorio, la tarjeta de perfil y el chat; uno desconocido no se pinta. */
+test("marcos: el marco equipado de cada persona se ve en Mi red, directorio, perfil y chat", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const AV = { gender: "mujer", skin: 2, hair: "afro", hairColor: 0, outfit: 1, acc: "visor", beard: false };
+  const uid = (n) => `ffffffff-0000-4000-8000-00000000000${n}`;
+  const photo = `/api/users/${uid(2)}/photo?v=1700000000000`;
+  const conns = [
+    peerConnection(71, "Vera Vip", uid(1), { face: { photoUrl: null, avatar: { ...AV, frame: "vip" } } }),
+    peerConnection(72, "Nora Neon", uid(2), { face: { photoUrl: photo, avatar: { ...AV, frame: "neon" } } }), // foto con marco
+    peerConnection(73, "Fito Falso", uid(3), { face: { photoUrl: null, avatar: { ...AV, frame: "dorado" } } }), // marco que no existe
+  ];
+  const attendees = [{ userId: uid(4), name: "Dina Fintech", initials: "DF", headline: "CFO · Nubia", industry: "tech", interests: [], photoUrl: null, avatar: { ...AV, frame: "fintech" } }];
+  const api = await installMockApi(page, { connections: conns, attendees });
+  await seedSession(page);
+  await page.goto("/#red");
+  await waitSync(api);
+  const t = page.locator('#appPanel [data-react-tab="red"]');
+  const av = (k) => t.locator(`#connsCard [data-avprof="${k}"]`);
+  const K = conns.map(peerKey);
+
+  // Mi red: el marco alrededor del avatar (con su peinado y accesorio de XP) y de la foto; sin recortar el anillo
+  await expect(av(K[0])).toHaveClass(/av-frame frame-vip/);
+  await expect(av(K[0]).locator("svg.av-svg")).toBeVisible();
+  expect(await av(K[0]).evaluate((el) => getComputedStyle(el).overflow)).toBe("visible");
+  expect(await av(K[0]).evaluate((el) => getComputedStyle(el, "::before").content)).not.toBe("none");
+  await expect(av(K[1])).toHaveClass(/av-frame frame-neon/);
+  await expect(av(K[1]).locator("img.peer-photo")).toBeVisible();
+  await expect(av(K[2])).not.toHaveClass(/av-frame/);
+  await expect(av(K[2]).locator("svg.av-svg")).toBeVisible(); // el avatar sí, el marco desconocido no
+  const A = await engineState(page);
+  expect(A.people[K[0]].avatar.frame).toBe("vip");
+  expect(A.people[K[2]].avatar.frame).toBeUndefined();
+
+  // Directorio
+  await expect(t.locator(`#attendeesCard [data-avprof="u:${uid(4)}"]`)).toHaveClass(/av-frame frame-fintech/);
+
+  // Tarjeta de perfil y cabecera del chat
+  await av(K[0]).click();
+  await expect(page.locator("#m-person .person-id > :first-child")).toHaveClass(/av-frame frame-vip/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#m-person")).toBeHidden();
+  await t.locator(`#connsCard [data-cmsg="${K[0]}"]`).click();
+  await expect(page.locator("#m-dm .dm-head .avatar")).toHaveClass(/av-frame frame-vip/);
+  await page.keyboard.press("Escape");
   expect(errors).toEqual([]);
 });
