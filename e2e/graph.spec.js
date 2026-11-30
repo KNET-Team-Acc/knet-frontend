@@ -4,7 +4,7 @@
  * la instantánea que publica startGraph() (nodos con rol/color/grado/via y aristas con tipo/resaltado).
  */
 import { test, expect } from "@playwright/test";
-import { installMockApi, seedSession, engineState, peerConnection } from "./support/mock-api.js";
+import { installMockApi, seedSession, engineState, peerConnection, LEGAL_VERSION } from "./support/mock-api.js";
 
 const uid = (n) => `99999999-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const BRUNO = uid(7), DARIO = uid(8), CELIA = uid(21), EVA = uid(22);
@@ -164,16 +164,16 @@ test("sin «network» en Permisos MCP: el grafo queda bloqueado y no hay conmuta
 
 test("modo local (sin cuenta): el 2.º grado se genera desde SUMMIT_POOL con quién te conecta", async ({ page }) => {
   await installMockApi(page);
-  await page.addInitScript(() => {
+  await page.addInitScript((legal) => {
     if (sessionStorage.getItem("e2e-seeded")) return;
     sessionStorage.setItem("e2e-seeded", "1");
-    localStorage.setItem("knet-storage-pref", JSON.stringify({ preferencias: false, fecha: new Date().toISOString(), version: "1.2" }));
+    localStorage.setItem("knet-storage-pref", JSON.stringify({ preferencias: false, fecha: new Date().toISOString(), version: legal }));
     localStorage.setItem("knet-demo-v1", JSON.stringify({
       connected: true, ind: "tech", mv1: true, tourSeen: true, mv2: true, events: ["and"], xp: 100, xpLocal: 100, xpSynced: [], outbox: [], inboundSeeded: "tech",
       connections: ["Andrea P."], graphSecond: true, graphSee: ["cliente", "experto", "speaker", "partner"],
       profile: { name: "Paola Prueba", role: "Gerente de Producto", company: "Acme", seniority: "Gerencia", interests: ["Datos"], location: "Bogotá", src: {} },
     }));
-  });
+  }, LEGAL_VERSION);
   await page.goto("/#red");
   await expect(page.locator("#netGraph")).toBeVisible();
   await expect.poll(async () => (await graph(page))?.nodes.filter((n) => n.degree === 2).length).toBeGreaterThan(5);
