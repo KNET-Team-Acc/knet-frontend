@@ -276,6 +276,7 @@ export function bootKnetApp() {
     if (cid !== null) next.contactId = cid;
     if (Array.isArray(d.interests)) next.interests = d.interests.map(x => apiTxt(x, 60)).filter(Boolean).slice(0, 12);
     if (d.photo !== undefined) { if (d.photo) next.photo = d.photo; else delete next.photo; } // foto subida a KNET (ya validada)
+    if (d.avatar !== undefined) { const av = cleanAvatar(d.avatar); if (av) next.avatar = av; else delete next.avatar; } // avatar de su cuenta (null = no tiene)
     P[k] = next; return next;
   }
   /* Nombre visible de la persona `k` */
@@ -499,6 +500,20 @@ export function bootKnetApp() {
   }
   /* Ruta de la foto que devuelve la API (relativa) → URL absoluta; cualquier otra cosa se descarta */
   function apiPhotoUrl(p) { return typeof p === "string" && /^\/api\/users\/[0-9a-f-]{36}\/photo\?v=\d{1,15}$/i.test(p) ? API_URL + p : null; }
+  /* Cara de otro usuario según la API (conexión, solicitud o directorio) para rememberPerson: foto subida y avatar de
+     su cuenta (knet-frontend#68). Un campo que el servidor no envía (backend anterior) no borra lo que ya se sabía. */
+  function peerFace(u) {
+    const f = {}; if (!u) return f;
+    if ("photoUrl" in u) f.photo = apiPhotoUrl(u.photoUrl);
+    if ("avatar" in u) f.avatar = u.avatar || null;
+    return f;
+  }
+  /* Cara visible de la persona `k`: foto › avatar › iniciales. `extra` = datos frescos (directorio, solo en memoria) */
+  function faceOf(k, extra) {
+    const p = (A.people && A.people[k]) || {}, x = extra ? peerFace(extra) : {};
+    const ph = "photo" in x ? x.photo : p.photo, av = "avatar" in x ? cleanAvatar(x.avatar) : p.avatar ? cleanAvatar(p.avatar) : null;
+    return { photo: ph && /^https?:\/\//.test(ph) ? ph : null, avatar: av };
+  }
   const PHOTO_DATA = /^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
   /* Foto visible del usuario: la pendiente de subir (este dispositivo) o la del servidor */
   function myPhoto() { return typeof A.photoLocal === "string" && PHOTO_DATA.test(A.photoLocal) ? A.photoLocal : A.photo || null; }
@@ -670,7 +685,7 @@ export function bootKnetApp() {
   }
   const indexConnections = (list) => new Map((list || []).filter(c => c && c.contact).map(c => [personKey(c.contact), { id: c.id, status: c.status, userId: c.contact.userId || null }]));
   /* Ficha de la persona de una conexión del servidor (nombre, cargo e intereses al día: un cambio de nombre se ve aquí) */
-  const rememberContact = (ct) => ct && rememberPerson(personKey(ct), { name: ct.name, headline: ct.headline, initials: ct.initials, userId: ct.userId, contactId: ct.userId ? null : ct.id, ...(ct.userId ? { interests: peerInts(ct), photo: apiPhotoUrl(ct.photoUrl) } : {}) });
+  const rememberContact = (ct) => ct && rememberPerson(personKey(ct), { name: ct.name, headline: ct.headline, initials: ct.initials, userId: ct.userId, contactId: ct.userId ? null : ct.id, ...(ct.userId ? { interests: peerInts(ct), ...peerFace(ct) } : {}) });
   async function loadConnIndex() {
     const r = await api.listConnections();
     connIndex = indexConnections(r.connections);
@@ -1803,7 +1818,7 @@ export function bootKnetApp() {
       <h3 class="inb-h" id="sentTitle">${svg("clock")}${esc(t("req.sentTitle").replace("{0}", list.length))}</h3>
       <ul class="inb-list">${list.map(([n, r]) => { const c = connInfo(n);
         return `<li class="inb-row">
-          <span class="conn-av cc-av" style="--h:${hashStr(n) % 360}">${esc(c.initials)}</span>
+          ${avProf(n, "conn-av cc-av", `--h:${hashStr(n) % 360}`, esc(c.initials), false)}
           <div class="min-w-0"><div class="cc-name"><span>${esc(c.name)}</span></div><div class="cc-role">${esc(c.role)}</div><div class="inb-when">${esc(t(r.via === "qr" ? "req.sentQr" : "req.sentDir"))}</div></div>
           <div class="inb-acts"><button type="button" class="btn btn-ghost btn-sm" data-attcancel="${esc(n)}" aria-label="${esc(t("req.cancelAria").replace("{0}", c.name))}">${esc(t("req.cancel"))}</button></div>
         </li>`; }).join("")}</ul>
@@ -1826,7 +1841,7 @@ export function bootKnetApp() {
       att.list = { ev, items: (Array.isArray(r.attendees) ? r.attendees : []).filter(a => a && typeof a.userId === "string" && typeof a.name === "string" && a.name.trim()).slice(0, 100) };
       att.err = null;
       // Si alguien de tu red cambió su nombre o su cargo, su ficha se pone al día (la clave u:<userId> no cambia)
-      att.list.items.forEach(a => { const k = personKey({ userId: a.userId }); if (A.people && A.people[k]) rememberPerson(k, { name: a.name, headline: a.headline, userId: a.userId }); });
+      att.list.items.forEach(a => { const k = personKey({ userId: a.userId }); if (A.people && A.people[k]) rememberPerson(k, { name: a.name, headline: a.headline, userId: a.userId, ...peerFace(a) }); });
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) att.missing = true; // el backend aún no tiene el directorio
       else att.err = isOffline(e) ? "offline" : e instanceof ApiError && e.code === "not_registered" ? "notReg" : e instanceof ApiError && e.status === 403 ? "network" : "error";
@@ -1853,6 +1868,7 @@ export function bootKnetApp() {
         const state = isConn(n) ? "conn" : isInbound(n) ? "in" : isPending(n) ? "out"
           : sc.status === "accepted" ? "conn" : sc.status === "pending" ? (sc.direction === "incoming" ? "in" : "out") : "none";
         return { n, userId: a.userId, name, state, canChat: isConn(n), hue: hashStr(n) % 360, initials: String(a.initials || initialsOf(name)).slice(0, 3),
+          av: avData(n, String(a.initials || initialsOf(name)).slice(0, 3), a),
           role: apiTxt(a.headline, 160) || t("att.noHeadline"), common: common.map(intLabel), rest: rest.map(intLabel),
           why: common.length ? t(common.length === 1 ? "att.common1" : "att.commonN").replace("{0}", common.length) : "",
           cancelAria: t("req.cancelAria").replace("{0}", name), connectAria: t("att.connectAria").replace("{0}", name) }; }) };
@@ -1860,7 +1876,7 @@ export function bootKnetApp() {
   function connectAttendee(userId) {
     const ev = att.list && att.list.ev, a = att.list && att.list.items.find(x => x.userId === userId); if (!a) return;
     const n = personKey({ userId }); if (isConn(n) || isPending(n) || isInbound(n)) return;
-    const p = rememberPerson(n, { name: a.name, headline: a.headline, initials: a.initials, userId, interests: a.interests });
+    const p = rememberPerson(n, { name: a.name, headline: a.headline, initials: a.initials, userId, interests: a.interests, ...peerFace(a) });
     (A.requests ||= {})[n] = { status: "pending", at: Date.now(), real: true, userId, via: "dir", headline: apiTxt(a.headline, 160) };
     save();
     toast(`<b>${esc(t("att.sent").replace("{0}", p.name))}</b><div class="text-[13px] text-mute">${esc(t("att.sentSub").replace("{0}", first(p.name)))}</div>`, "users");
@@ -2597,8 +2613,9 @@ export function bootKnetApp() {
   }
   /* Avatar que abre el perfil (issue #39): botón accesible con nombre; sin ficha de la API queda decorativo */
   function avProf(n, cls, style, inner, on) {
-    const ph = A.people && A.people[n] && A.people[n].photo; // otro usuario con foto de perfil: se ve en lugar de sus iniciales
-    if (ph && /^https?:\/\//.test(ph)) { inner = `<img class="peer-photo" src="${esc(ph)}" alt="" decoding="async" loading="lazy">`; cls += " has-photo"; }
+    const f = faceOf(n); // otro usuario con foto o avatar guardados: se ven en lugar de sus iniciales (knet-frontend#68)
+    if (f.photo) { inner = `<img class="peer-photo" src="${esc(f.photo)}" alt="" decoding="async" loading="lazy">`; cls += " has-photo"; }
+    else if (f.avatar) { inner = avatarSVG(f.avatar, 64); cls += " has-photo has-avatar"; }
     return on ? `<button type="button" class="${cls} av-prof" data-avprof="${esc(n)}" aria-label="${esc(t("dm.profile").replace("{0}", nm(n)))}" title="${esc(t("dm.profile").replace("{0}", nm(n)))}" style="${style}">${inner}</button>`
       : `<span class="${cls}" style="${style}">${inner}</span>`;
   }
@@ -3658,8 +3675,9 @@ export function bootKnetApp() {
      igual que hacía la plantilla. inboundHTML/sentHTML/matchActions se comparten con los modales de Mis conexiones y
      del perfil. Acciones: data-act, data-crm/cyes/cno/cmsg/cprof/cgo, data-inacc/indec, data-attconn/attcancel, data-avprof. */
   let redRender = 0;
-  const avData = (n, initials) => { const ph = A.people && A.people[n] && A.people[n].photo, label = t("dm.profile").replace("{0}", nm(n));
-    return { n, initials, label, photo: ph && /^https?:\/\//.test(ph) ? ph : null, hue: hashStr(n) % 360 }; };
+  /* Datos del avatar de una persona para RedTab.jsx: foto › avatar (SVG del motor) › iniciales */
+  const avData = (n, initials, extra) => { const f = faceOf(n, extra), label = t("dm.profile").replace("{0}", nm(n));
+    return { n, initials, label, photo: f.photo, avatarHTML: !f.photo && f.avatar ? avatarSVG(f.avatar, 64) : "", hue: hashStr(n) % 360 }; };
   function redView() {
     const d = IND[A.ind], pend = d.matches.filter(m => !isConn(m[5]));
     return { head: headView("red"), renderId: ++redRender, scanAct: qrLiveMode() ? "qrcam" : "qrscan",

@@ -15,11 +15,19 @@ import TabHead from "./TabHead";
  * Se conservan #networkCard, #qrCard, #connsCard, #matchesCard y #attendeesCard (enlaces internos y E2E).
  */
 
-/* Avatar que abre el perfil de la persona (foto si la subió; si no, sus iniciales) */
+/* Cara de la persona (knet-frontend#68): foto subida › avatar de su cuenta (SVG del motor) › iniciales */
+const faceCls = (av) => (av.photo ? " has-photo" : av.avatarHTML ? " has-photo has-avatar" : "");
+function Face({ av }) {
+  if (av.photo) return <img className="peer-photo" src={av.photo} alt="" decoding="async" loading="lazy" />;
+  if (av.avatarHTML) return <EngineHtml html={av.avatarHTML} />;
+  return av.initials;
+}
+
+/* Avatar que abre el perfil de la persona */
 function AvProf({ av, cls, style }) {
   return (
-    <button type="button" className={`${cls}${av.photo ? " has-photo" : ""} av-prof`} data-avprof={av.n} aria-label={av.label} title={av.label} style={style}>
-      {av.photo ? <img className="peer-photo" src={av.photo} alt="" decoding="async" loading="lazy" /> : av.initials}
+    <button type="button" className={`${cls}${faceCls(av)} av-prof`} data-avprof={av.n} aria-label={av.label} title={av.label} style={style}>
+      <Face av={av} />
     </button>
   );
 }
@@ -120,7 +128,7 @@ function Attendees({ att }) {
           {att.items.map((a) => (
             <li key={a.n} className="att">
               <div className="att-top">
-                <span className="conn-av cc-av" style={{ "--h": a.hue }}>{a.initials}</span>
+                <span className={`conn-av cc-av${faceCls(a.av)}`} style={{ "--h": a.hue }}><Face av={a.av} /></span>
                 <div className="min-w-0"><div className="cc-name"><span>{a.name}</span></div><div className="cc-role">{a.role}</div></div>
               </div>
               {a.common.length || a.rest.length ? (

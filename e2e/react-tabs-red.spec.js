@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installMockApi, seedSession, engineState, catalogConnection } from "./support/mock-api.js";
+import { installMockApi, seedSession, engineState, catalogConnection, peerConnection, peerKey, MOCK_API } from "./support/mock-api.js";
 
 /* «Mi red» como componente React (knet-frontend#54). El grafo y la credencial QR siguen siendo islas del motor que React
    recrea en cada publicación; el resto (conexiones, matches, directorio) lo pinta React. */
@@ -55,4 +55,64 @@ test("Mi red (React): el atajo de un match abre su perfil y «Ver matches sugeri
   await page.keyboard.press("Escape");
   await t.locator("#connsCard [data-cgo]").click();
   await expect(t.locator("#matchesCard")).toBeInViewport();
+});
+
+/* knet-frontend#68: en Mi red cada persona se ve con su foto o su avatar guardados (foto › avatar › iniciales),
+   con los datos del servidor: conexiones y directorio del evento. */
+test("Mi red: foto, avatar o iniciales de cada persona según su cuenta (conexiones y directorio)", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const AV = { gender: "mujer", skin: 1, hair: "largo", hairColor: 1, outfit: 0, acc: "gafas", beard: false };
+  const uid = (n) => `bbbbbbbb-0000-4000-8000-00000000000${n}`;
+  const photo = (n) => `/api/users/${uid(n)}/photo?v=1700000000000`;
+  const conns = [
+    peerConnection(41, "Ana Foto", uid(1), { face: { photoUrl: photo(1), avatar: AV } }), // con foto: la foto gana al avatar
+    peerConnection(42, "Bruno Avatar", uid(2), { face: { photoUrl: null, avatar: AV } }),
+    peerConnection(43, "Carla Nada", uid(3), { face: { photoUrl: null, avatar: null } }),
+    peerConnection(44, "Dario Roto", uid(4), { face: { photoUrl: "https://evil.test/x.png", avatar: { gender: "x", skin: 99 } } }), // inválidos: iniciales
+  ];
+  const attendees = [
+    { userId: uid(5), name: "Elena Dir", initials: "ED", headline: "PM · Nubia", industry: "tech", interests: [], photoUrl: photo(5), avatar: null },
+    { userId: uid(6), name: "Fabio Dir", initials: "FD", headline: "CTO · Rappi", industry: "tech", interests: [], photoUrl: null, avatar: AV },
+    { userId: uid(7), name: "Gina Dir", initials: "GD", headline: "Data · Bancol", industry: "tech", interests: [], photoUrl: null, avatar: null },
+  ];
+  const api = await installMockApi(page, { connections: conns, attendees });
+  await seedSession(page);
+  await page.goto("/#red");
+  await waitSync(api);
+  const t = page.locator('#appPanel [data-react-tab="red"]');
+  const av = (c) => t.locator(`#connsCard [data-avprof="${peerKey(c)}"]`);
+
+  await expect(t.locator("#connsCard .cc")).toHaveCount(4);
+  await expect(av(conns[0]).locator("img.peer-photo")).toHaveAttribute("src", `${MOCK_API}${photo(1)}`);
+  await expect(av(conns[0]).locator(".av-svg")).toHaveCount(0);
+  await expect(av(conns[1]).locator("svg.av-svg")).toBeVisible();
+  await expect(av(conns[1])).toHaveClass(/has-avatar/);
+  await expect(av(conns[1]).locator("img")).toHaveCount(0);
+  for (const [c, ini] of [[conns[2], "CN"], [conns[3], "DR"]]) {
+    await expect(av(c).locator("img, svg")).toHaveCount(0);
+    await expect(av(c)).toHaveText(ini);
+  }
+  // El avatar queda en la ficha de la persona (A.people), validado; uno inválido no se guarda
+  const A = await engineState(page);
+  expect(A.people[peerKey(conns[1])].avatar).toEqual(AV);
+  expect(A.people[peerKey(conns[3])].avatar).toBeUndefined();
+  expect(A.people[peerKey(conns[3])].photo).toBeUndefined();
+
+  // Directorio del evento: mismos criterios con los datos de GET /api/me/attendees
+  const card = t.locator("#attendeesCard");
+  await expect(card.locator(".att")).toHaveCount(3);
+  const face = (i) => card.locator(".att").nth(i).locator(".conn-av");
+  await expect(face(0).locator("img.peer-photo")).toHaveAttribute("src", `${MOCK_API}${photo(5)}`);
+  await expect(face(1).locator("svg.av-svg")).toBeVisible();
+  await expect(face(2)).toHaveText("GD");
+
+  // Si alguien quita su foto y su avatar, al sincronizar vuelve a sus iniciales
+  api.connections[0].contact.photoUrl = null;
+  api.connections[0].contact.avatar = null;
+  await page.reload();
+  await waitSync(api);
+  await expect(av(conns[0]).locator("img, svg")).toHaveCount(0);
+  await expect(av(conns[0])).toHaveText("AF");
+  expect(errors).toEqual([]);
 });
