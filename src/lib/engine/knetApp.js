@@ -285,6 +285,7 @@ export function bootKnetApp() {
     const p = A.people && A.people[k]; if (p && p.name) return p.name;
     for (const ind of Object.keys(IND)) { const m = (IND[ind].matches || []).find(x => x[5] === k); if (m) return m[1]; }
     const q = (A.qrConn || []).find(x => x.key === k); if (q && q.name) return q.name;
+    const a = attOf(k); if (a) return apiTxt(a.name, 120) || "Asistente de KNET"; // directorio del evento (en memoria)
     return isLegacyKey(k) ? k.slice(2) : /^[uc]:/.test(k) ? "Asistente de KNET" : String(k);
   }
   /* Valor de un botón pintado antes de knet-frontend#33 (p. ej. en el historial del Concierge): nombre → clave */
@@ -511,7 +512,7 @@ export function bootKnetApp() {
   /* Cara visible de la persona `k`: foto › avatar › iniciales. `extra` = datos frescos (directorio, solo en memoria) */
   function faceOf(k, extra) {
     // Sin datos frescos: los del directorio del evento si la persona está en él (lista en memoria, GET /api/me/attendees)
-    if (!extra && typeof k === "string" && k.startsWith("u:") && att.list) extra = att.list.items.find(a => a.userId === k.slice(2));
+    if (!extra) extra = attOf(k);
     const p = (A.people && A.people[k]) || {}, x = extra ? peerFace(extra) : {};
     const ph = "photo" in x ? x.photo : p.photo, av = "avatar" in x ? cleanAvatar(x.avatar) : p.avatar ? cleanAvatar(p.avatar) : null;
     return { photo: ph && /^https?:\/\//.test(ph) ? ph : null, avatar: av };
@@ -1820,7 +1821,7 @@ export function bootKnetApp() {
       <h3 class="inb-h" id="sentTitle">${svg("clock")}${esc(t("req.sentTitle").replace("{0}", list.length))}</h3>
       <ul class="inb-list">${list.map(([n, r]) => { const c = connInfo(n);
         return `<li class="inb-row">
-          ${avProf(n, "conn-av cc-av", `--h:${hashStr(n) % 360}`, esc(c.initials), false)}
+          ${avProf(n, "conn-av cc-av", `--h:${hashStr(n) % 360}`, esc(c.initials), true)}
           <div class="min-w-0"><div class="cc-name"><span>${esc(c.name)}</span></div><div class="cc-role">${esc(c.role)}</div><div class="inb-when">${esc(t(r.via === "qr" ? "req.sentQr" : "req.sentDir"))}</div></div>
           <div class="inb-acts"><button type="button" class="btn btn-ghost btn-sm" data-attcancel="${esc(n)}" aria-label="${esc(t("req.cancelAria").replace("{0}", c.name))}">${esc(t("req.cancel"))}</button></div>
         </li>`; }).join("")}</ul>
@@ -1831,6 +1832,8 @@ export function bootKnetApp() {
      Solo en memoria (son datos de otras personas). Sin el endpoint (backend anterior, 404) la sección no aparece.
      «Conectar» envía una solicitud por peerUserId: sin XP hasta que la otra persona acepte. */
   const att = { ev: null, list: null, at: 0, loading: false, err: null, missing: false };
+  /* Asistente del directorio con la clave `n` (u:<userId>) o null: su tarjeta pública, solo en memoria */
+  const attOf = (n) => (typeof n === "string" && n.startsWith("u:") && att.list ? att.list.items.find(a => a.userId === n.slice(2)) || null : null);
   const attReady = () => apiEnabled && A.connected && accountReady() && !!A.apiLinked && !isAdminMode();
   const attEvent = () => (myEvIds().length ? getSel("main").ev : null);
   async function loadAttendees(force) {
@@ -1875,7 +1878,7 @@ export function bootKnetApp() {
           why: common.length ? t(common.length === 1 ? "att.common1" : "att.commonN").replace("{0}", common.length) : "",
           cancelAria: t("req.cancelAria").replace("{0}", name), connectAria: t("att.connectAria").replace("{0}", name) }; }) };
   }
-  function connectAttendee(userId) {
+  function connectAttendee(userId, fromCard) {
     const ev = att.list && att.list.ev, a = att.list && att.list.items.find(x => x.userId === userId); if (!a) return;
     const n = personKey({ userId }); if (isConn(n) || isPending(n) || isInbound(n)) return;
     const p = rememberPerson(n, { name: a.name, headline: a.headline, initials: a.initials, userId, interests: a.interests, ...peerFace(a) });
@@ -1884,6 +1887,7 @@ export function bootKnetApp() {
     toast(`<b>${esc(t("att.sent").replace("{0}", p.name))}</b><div class="text-[13px] text-mute">${esc(t("att.sentSub").replace("{0}", first(p.name)))}</div>`, "users");
     refresh();
     apiRun({ t: "conn", id: n, state: "pending", source: "request", peerUserId: userId, eventId: ev }); // offline: queda en A.outbox
+    if (fromCard) { if (personOpenFor(n)) openPerson(n); return; } // desde su tarjeta: se repinta con «Solicitud enviada»
     setTimeout(() => { const b = document.querySelector(`#attendeesCard [data-attcancel="${CSS.escape(n)}"]`); if (b) b.focus(); }, 0);
   }
 
@@ -1934,13 +1938,15 @@ export function bootKnetApp() {
     return `${main}${coffeeBtn}${ask ? `<button type="button" class="btn btn-ghost btn-sm" data-pact="ask" data-v="${esc(n)}">${svg("bot")}¿Cómo me presento?</button>` : ""}`;
   }
   /* Ficha básica de alguien sin perfil en la API (conectado por QR, el directorio o una solicitud): los datos que hay */
-  const hasPeerCard = (n) => isConn(n) || !!qrPerson(n) || isInbound(n) || isPending(n);
+  const hasPeerCard = (n) => isConn(n) || !!qrPerson(n) || isInbound(n) || isPending(n) || !!attOf(n); // también desde el directorio (knet-frontend#67)
   function peerHTML(n) {
-    const c = connInfo(n), q = qrPerson(n), src = q || inboundOf(n) || (A.people || {})[n] || {}, ints = (Array.isArray(src.interests) ? src.interests : []).filter(Boolean);
+    const c = connInfo(n), q = qrPerson(n), src = q || inboundOf(n) || (A.people || {})[n] || {}, a = attOf(n);
+    let ints = (Array.isArray(src.interests) ? src.interests : []).filter(Boolean);
+    if (!ints.length && a && Array.isArray(a.interests)) ints = a.interests.map(x => apiTxt(x, 60)).filter(Boolean); // los del directorio
     const origin = q ? [q.lugar === "En persona" ? t("peer.viaQr").replace("{0}", q.lugar) : q.lugar, q.fecha && q.hora ? t("peer.when").replace("{0}", q.fecha).replace("{1}", q.hora) : q.hora || ""].filter(Boolean)
       : [isInbound(n) ? t("req.status") : c.via];
     return `<div class="flex items-start justify-between gap-4">
-        <div class="person-id">${personFace(n, "conn-av peer-av", `--h:${hashStr(n) % 360}`, esc(c.initials))}<div class="min-w-0"><span class="pcard-k">${esc(t(q && q.lugar === "En persona" ? "peer.kQr" : "peer.kConn"))}</span><h3 id="personName" data-k="${esc(n)}" class="font-display font-bold text-2xl leading-tight">${esc(c.name)}</h3><div class="text-mute text-[14px]">${esc(c.role)}</div><div style="margin-top:8px">${personStatusChip(n)}</div></div></div>
+        <div class="person-id">${personFace(n, "conn-av peer-av", `--h:${hashStr(n) % 360}`, esc(c.initials))}<div class="min-w-0"><span class="pcard-k">${esc(t(q && q.lugar === "En persona" ? "peer.kQr" : a && !isConn(n) && !isInbound(n) && !isPending(n) ? "att.place" : "peer.kConn"))}</span><h3 id="personName" data-k="${esc(n)}" class="font-display font-bold text-2xl leading-tight">${esc(c.name)}</h3><div class="text-mute text-[14px]">${esc(c.role)}</div><div style="margin-top:8px">${personStatusChip(n)}</div></div></div>
         <button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar perfil">${svg("x")}</button>
       </div>
       <div class="person-cols peer-cols">
@@ -1961,7 +1967,7 @@ export function bootKnetApp() {
     if (!match && !hasPeerCard(n)) { toast(`<b>${esc(t("peer.none").replace("{0}", nm(n)))}</b><div class="text-[13px] text-mute">${esc(t("peer.noneSub"))}</div>`, "info"); return; }
     $("#personBody").innerHTML = match ? personHTML(n) : peerHTML(n); if ($("#m-person").hidden) openModal("person"); }
   $("#m-person").addEventListener("click", (e) => { const b = e.target.closest("[data-pact]"); if (!b) return; const n = b.dataset.v;
-    if (b.dataset.pact === "connect") connectMatch(n);
+    if (b.dataset.pact === "connect") { const a = !matchOf(n) && attOf(n); if (a) connectAttendee(a.userId, true); else connectMatch(n); } // usuario del directorio: solicitud real
     if (b.dataset.pact === "cancel") cancelRequest(n);
     if (b.dataset.pact === "accept") acceptInbound(n);
     if (b.dataset.pact === "decline") declineInbound(n);
@@ -2610,8 +2616,9 @@ export function bootKnetApp() {
   function connInfo(n) {
     const m = matchOf(n), q = qrPerson(n), pend = (A.inbound || {})[n] || (A.requests || {})[n] || {}, p = (A.people || {})[n] || {}, name = nm(n);
     const initials = m ? m[0] : name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
-    return { name, initials, role: m ? m[2] : q ? q.role : pend.headline || p.headline || "Asistente del evento", aff: m ? m[3] : null, match: !!m,
-      via: q ? `QR · ${q.lugar}` : m ? "AI Concierge" : "Summit" };
+    const a = !m && !q ? attOf(n) : null; // persona del directorio del evento
+    return { name, initials, role: m ? m[2] : q ? q.role : pend.headline || p.headline || (a && apiTxt(a.headline, 160)) || "Asistente del evento", aff: m ? m[3] : null, match: !!m,
+      via: q ? `QR · ${q.lugar}` : m ? "AI Concierge" : a && !isConn(n) ? t("att.place") : "Summit" };
   }
   /* Cara de la persona en su tarjeta de perfil (#m-person): foto › avatar › iniciales, decorativa (el nombre va al lado) */
   const personFace = (n, cls, style, initials) => avProf(n, cls, style, initials, false).replace("<span ", '<span aria-hidden="true" ');
@@ -2668,7 +2675,10 @@ export function bootKnetApp() {
     if (x) { // tras cancelar, el foco vuelve a «Conectar» de esa persona en el directorio (o al título de Mis conexiones)
       const n = x.dataset.attcancel, a = att.list && att.list.items.find(i => personKey({ userId: i.userId }) === n); cancelRequest(n);
       setTimeout(() => { const b = (a && document.querySelector(`#attendeesCard [data-attconn="${CSS.escape(a.userId)}"]`)) || $("#connsCard .pcard-t"); if (b) b.focus(); }, 0);
+      return;
     }
+    // Clic en la tarjeta de un asistente (fuera de sus botones) = su perfil (knet-frontend#67); el avatar es un botón data-avprof
+    const ac = e.target.closest("#attendeesCard [data-attcard]"); if (ac && !e.target.closest("button, a")) openPerson(ac.dataset.attcard);
   });
   function openConns() { connAsk = null; renderConns(); if ($("#m-conns").hidden) openModal("conns"); }
   $("#m-conns").addEventListener("click", (e) => {
