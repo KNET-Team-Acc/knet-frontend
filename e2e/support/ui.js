@@ -12,6 +12,17 @@ export async function dismissOverlays(page, waitMs = 2500) {
   }
 }
 
+/** Tras un registro nuevo el tour de bienvenida se ofrece una vez, cuando el panel queda libre (offerTourWhenIdle), y
+ *  puede llegar después de dismissOverlays. Espera a que aparezca (o a que ya conste como visto) y lo cierra con
+ *  «Ahora no» / «Saltar», sin Escape (que también cancelaría una edición en curso). */
+export async function skipTour(page) {
+  const tour = page.locator(".tour");
+  await expect.poll(async () => (await tour.count()) > 0
+    || await page.evaluate(() => !!(JSON.parse(localStorage.getItem("knet-demo-v1") || "{}").tourSeen)), { timeout: 15000 }).toBe(true);
+  if (await tour.count()) await tour.locator('[data-tour="skip"], [data-tour="end"]').first().click();
+  await expect(tour).toHaveCount(0);
+}
+
 /** Abre la entrada al panel desde la landing */
 export async function openEntry(page) {
   await page.locator("[data-connect]:visible").first().click();

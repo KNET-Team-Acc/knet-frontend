@@ -17,7 +17,7 @@ import TabHead from "./TabHead";
  */
 
 /* Cara de la persona (knet-frontend#68): foto subida › avatar de su cuenta (SVG del motor) › iniciales */
-const faceCls = (av) => (av.photo ? " has-photo" : av.avatarHTML ? " has-photo has-avatar" : "");
+const faceCls = (av) => (av.photo ? " has-photo" : av.avatarHTML ? " has-photo has-avatar" : "") + (av.frame ? ` av-frame frame-${av.frame}` : ""); // marco equipado
 function Face({ av }) {
   if (av.photo) return <img className="peer-photo" src={av.photo} alt="" decoding="async" loading="lazy" />;
   if (av.avatarHTML) return <EngineHtml html={av.avatarHTML} />;

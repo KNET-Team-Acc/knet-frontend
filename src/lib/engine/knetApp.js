@@ -276,7 +276,7 @@ export function bootKnetApp() {
     if (cid !== null) next.contactId = cid;
     if (Array.isArray(d.interests)) next.interests = d.interests.map(x => apiTxt(x, 60)).filter(Boolean).slice(0, 12);
     if (d.photo !== undefined) { if (d.photo) next.photo = d.photo; else delete next.photo; } // foto subida a KNET (ya validada)
-    if (d.avatar !== undefined) { const av = cleanAvatar(d.avatar); if (av) next.avatar = av; else delete next.avatar; } // avatar de su cuenta (null = no tiene)
+    if (d.avatar !== undefined) { const av = peerAvatar(d.avatar); if (av) next.avatar = av; else delete next.avatar; } // avatar de su cuenta con su marco (null = no tiene)
     P[k] = next; return next;
   }
   /* Nombre visible de la persona `k` */
@@ -485,6 +485,13 @@ export function bootKnetApp() {
       || !idx(av.skin, AV_SKIN.length) || !idx(av.hairColor, AV_HAIRC.length) || !idx(av.outfit, AV_OUT.length)) return null;
     return { gender: av.gender, skin: av.skin, hair: av.hair, hairColor: av.hairColor, outfit: av.outfit, acc: av.acc, beard: av.beard === true };
   }
+  /* Avatar de otro usuario (tarjeta de la API): la forma de avatarSVG() + el marco equipado si es uno del catálogo. El
+     servidor ya quita lo que su XP no desbloquea (publicAvatar, knet-backend#39). */
+  function peerAvatar(raw) {
+    const av = cleanAvatar(raw); if (!av) return null;
+    const fr = typeof raw.frame === "string" && FRAMES.some(f => f.id === raw.frame) ? raw.frame : null;
+    return fr ? { ...av, frame: fr } : av;
+  }
   function avatarToApi() {
     const av = cleanAvatar(A.avatar); if (!av) return null;
     return { ...av, frame: A.frame && (A.frames || []).includes(A.frame) ? A.frame : null };
@@ -515,8 +522,8 @@ export function bootKnetApp() {
     // Sin datos frescos: los del directorio del evento si la persona está en él (lista en memoria, GET /api/me/attendees)
     if (!extra) extra = attOf(k);
     const p = (A.people && A.people[k]) || {}, x = extra ? peerFace(extra) : {};
-    const ph = "photo" in x ? x.photo : p.photo, av = "avatar" in x ? cleanAvatar(x.avatar) : p.avatar ? cleanAvatar(p.avatar) : null;
-    return { photo: ph && /^https?:\/\//.test(ph) ? ph : null, avatar: av };
+    const ph = "photo" in x ? x.photo : p.photo, av = "avatar" in x ? peerAvatar(x.avatar) : p.avatar ? peerAvatar(p.avatar) : null;
+    return { photo: ph && /^https?:\/\//.test(ph) ? ph : null, avatar: av, frame: (av && av.frame) || null };
   }
   const PHOTO_DATA = /^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
   /* Foto visible del usuario: la pendiente de subir (este dispositivo) o la del servidor */
@@ -2634,8 +2641,9 @@ export function bootKnetApp() {
   /* Contenido y clases extra de la cara de `n`: foto › avatar › `initials` (HTML ya escapado) */
   function faceInner(n, initials) {
     const f = faceOf(n); // otro usuario con foto o avatar guardados: se ven en lugar de sus iniciales (knet-frontend#68)
-    if (f.photo) return { inner: `<img class="peer-photo" src="${esc(f.photo)}" alt="" decoding="async" loading="lazy">`, cls: " has-photo" };
-    if (f.avatar) return { inner: avatarSVG(f.avatar, 64), cls: " has-photo has-avatar" };
+    const fr = f.frame && (f.photo || f.avatar) ? ` av-frame frame-${f.frame}` : ""; // su marco equipado, como el tuyo (alrededor de la foto o del avatar)
+    if (f.photo) return { inner: `<img class="peer-photo" src="${esc(f.photo)}" alt="" decoding="async" loading="lazy">`, cls: " has-photo" + fr };
+    if (f.avatar) return { inner: avatarSVG(f.avatar, 64), cls: " has-photo has-avatar" + fr };
     return { inner: initials, cls: "" };
   }
   function avProf(n, cls, style, inner, on) {
@@ -3704,7 +3712,7 @@ export function bootKnetApp() {
   let redRender = 0;
   /* Datos del avatar de una persona para RedTab.jsx: foto › avatar (SVG del motor) › iniciales */
   const avData = (n, initials, extra) => { const f = faceOf(n, extra), label = t("dm.profile").replace("{0}", nm(n));
-    return { n, initials, label, photo: f.photo, avatarHTML: !f.photo && f.avatar ? avatarSVG(f.avatar, 64) : "", hue: hashStr(n) % 360 }; };
+    return { n, initials, label, photo: f.photo, avatarHTML: !f.photo && f.avatar ? avatarSVG(f.avatar, 64) : "", frame: f.photo || f.avatar ? f.frame : null, hue: hashStr(n) % 360 }; };
   function redView() {
     const d = IND[A.ind], pend = d.matches.filter(m => !isConn(m[5]));
     return { head: headView("red"), renderId: ++redRender, scanAct: qrLiveMode() ? "qrcam" : "qrscan",
