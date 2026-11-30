@@ -376,6 +376,8 @@ body.is-app .motto { margin-top: 16px; }
 .me-photo { display: block; border-radius: 50%; object-fit: cover; background: rgba(var(--w-rgb),.06); }
 .peer-photo { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
 .has-photo { background: none !important; padding: 0; overflow: hidden; }
+/* Avatar ilustrado de otro usuario (knet-frontend#68): llena el círculo como la foto */
+.has-avatar .av-svg { width: 100%; height: 100%; }
 .av-alt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 16px; border: 1px dashed var(--line-strong); color: var(--muted); font-size: 14px; }
 .ph-step { display: grid; gap: 22px; align-items: center; grid-template-columns: auto minmax(0, 1fr); }
 @media (max-width: 560px) { .ph-step { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; } }

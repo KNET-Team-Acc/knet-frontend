@@ -453,10 +453,11 @@ export async function seedSession(page, { xp = 100, xpLocal = 100, extra = {} } 
 }
 
 /** Conexión aceptada con otro usuario real (como la crea POST /api/me/connections/scan) */
-export function peerConnection(id, name, userId = `99999999-0000-4000-8000-${String(id).padStart(12, "0")}`, { status = "accepted", direction, source = "qr", headline = "CTO · Logística" } = {}) {
+export function peerConnection(id, name, userId = `99999999-0000-4000-8000-${String(id).padStart(12, "0")}`, { status = "accepted", direction, source = "qr", headline = "CTO · Logística", face = {} } = {}) {
   const at = new Date(Date.now() - (status === "accepted" ? 864e5 : 0)).toISOString();
+  // face: { photoUrl, avatar } de la tarjeta pública del otro usuario (knet-frontend#68)
   return { id, status, source, context: "", eventId: null, createdAt: at, acceptedAt: status === "accepted" ? at : null, ...(direction ? { direction } : {}),
-    contact: { id: null, userId, name, initials: name.slice(0, 2).toUpperCase(), headline, industry: "tech", affinity: null, matchReason: "", interests: [], likes: [], goal: "" } };
+    contact: { id: null, userId, name, initials: name.slice(0, 2).toUpperCase(), headline, industry: "tech", affinity: null, matchReason: "", interests: [], likes: [], goal: "", ...face } };
 }
 
 /** Conexión con un contacto del catálogo (sin cuenta en KNET), pendiente o aceptada. contactId = id del contacto
