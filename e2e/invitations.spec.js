@@ -41,6 +41,9 @@ test("Invitaciones: pestaña dentro de Mis eventos, con contador de pendientes, 
   await expect(page.locator("#invTab")).toHaveAttribute("aria-label", "Invitaciones · Sin pendientes");
   await expect(meTab.locator(".app-tab-dot")).toHaveCount(0);
   await expect(card).toContainText("No tienes invitaciones pendientes.");
+  // knet-frontend#66: sin «Proponer un evento» en Invitaciones
+  await expect(card.locator('[data-ne="new"]')).toHaveCount(0);
+  await expect(card).not.toContainText("Proponer");
 });
 
 test("Invitaciones en inglés y con teclado", async ({ page }) => {
@@ -62,4 +65,8 @@ test("Invitaciones en inglés y con teclado", async ({ page }) => {
   await expect(card.locator("#invTitle")).toHaveText("Invitations");
   await expect(card).toContainText("Awaiting your reply");
   await expect(card.locator('[data-inv="no"]')).toHaveText("Decline");
+  await card.locator('[data-inv="no"]').click(); // sin pendientes: estado vacío, sin «Propose an event»
+  await expect(card).toContainText("You have no pending invitations.");
+  await expect(card.locator('[data-ne="new"]')).toHaveCount(0);
+  await expect(card).not.toContainText("Propose");
 });

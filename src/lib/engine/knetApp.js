@@ -2964,7 +2964,7 @@ export function bootKnetApp() {
     const recv = invReceived(), evs = invEvents().slice().reverse(), n = invPending();
     return { n, chip: n ? (n === 1 ? t("inv.one") : tf("inv.many", n)) : t("inv.none"),
       text: { kicker: t("inv.kicker"), title: t("inv.btn"), desc: t("inv.desc"), recv: t("inv.recv"), sent: t("inv.sent"), accept: t("inv.accept"), decline: t("inv.decline"), chat: t("inv.chat"),
-        invite: t("inv.invite"), empty: `${t("inv.empty")} ${t("inv.emptyHint")}`, newEv: t("inv.new") },
+        invite: t("inv.invite"), empty: `${t("inv.empty")} ${t("inv.emptyHint")}` },
       recv: recv.map(([k, c]) => ({ n: k, name: nm(k), sub: tf("inv.coffee", (c.slot || "").replace(/^\s*·\s*/, "")) })),
       events: evs.map(ev => { const w = invWaiting(ev), yes = Object.values(ev.invites || {}).filter(v => v === "accepted").length;
         return { id: ev.id, name: ev.name, sub: w || yes ? `${w ? tf("inv.waiting", w) : ""}${w && yes ? " · " : ""}${yes ? tf("inv.confirmed", yes) : ""}` : t("inv.noneSent") }; }) };

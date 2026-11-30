@@ -273,7 +273,7 @@ function Invites({ inv }) {
           </>
         ) : null}
         {inv.recv.length || inv.events.length ? null : (
-          <p className="ms-empty">{`${text.empty} `}<button type="button" className="pill-btn" data-ne="new">{`${text.newEv} `}<Icon name="arrow" /></button></p>
+          <p className="ms-empty">{text.empty}</p>
         )}
       </article>
     </div>

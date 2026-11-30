@@ -40,7 +40,7 @@ test("Mis eventos (React): resumen con detalle, evento activo, historial y cambi
   expect(errors).toEqual([]);
 });
 
-test("Mis eventos (React): Invitaciones vacías ofrecen proponer un evento", async ({ page }) => {
+test("Mis eventos (React): Invitaciones vacías no ofrecen proponer un evento (knet-frontend#66)", async ({ page }) => {
   const api = await installMockApi(page);
   await seedSession(page);
   await page.goto("/#miseventos");
@@ -48,6 +48,7 @@ test("Mis eventos (React): Invitaciones vacías ofrecen proponer un evento", asy
   const t = page.locator('#appPanel [data-react-tab="miseventos"]');
   await t.locator("#invTab").click();
   await expect(t.locator("#invitesCard")).toBeVisible();
-  await expect(t.locator("#invitesCard .ms-empty [data-ne=\"new\"]")).toBeVisible();
+  await expect(t.locator("#invitesCard .ms-empty")).toHaveText("No tienes invitaciones pendientes. Aquí verás los cafés a los que te inviten y las invitaciones que envíes a los eventos que crees.");
+  await expect(t.locator("#invitesCard [data-ne=\"new\"]")).toHaveCount(0);
   await expect(t.locator("#invTab")).toHaveAttribute("aria-label", "Invitaciones · Sin pendientes");
 });
