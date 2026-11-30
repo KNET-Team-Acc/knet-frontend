@@ -56,7 +56,8 @@ export function bootKnetApp() {
   window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
   const menuBtn = $("#menuBtn"), mobileMenu = $("#mobileMenu");
   menuBtn.addEventListener("click", () => { const open = mobileMenu.hidden; mobileMenu.hidden = !open; menuBtn.setAttribute("aria-expanded", String(open)); });
-  $$("#mobileMenu a").forEach(a => a.addEventListener("click", () => { mobileMenu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); }));
+  // Al cerrar el menú, --nav-h (scroll-margin de las anclas) se actualiza antes de que el navegador salte al ancla
+  $$("#mobileMenu a").forEach(a => a.addEventListener("click", () => { mobileMenu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); document.documentElement.style.setProperty("--nav-h", $("#nav").offsetHeight + "px"); }));
 
   /* ---------- Hero: lights flicker + network ---------- */
   const heroTitle = $("#heroTitle");
@@ -89,14 +90,7 @@ export function bootKnetApp() {
   /* 4 experiencias (#caracteristicas) y «Vista previa de tu evento» (#demo): componentes React
      (src/components/landing/ExperiencesSection.jsx, SimulatorSection.jsx; lógica en src/lib/landing/simulator.js) */
 
-  /* ---------- Dynamic QR (ilustrativo) ---------- */
-  const qr = $("#qr"), qctx = qr.getContext("2d"); let ttl = 30;
-  const finder = (x, y) => { qctx.fillStyle = "#0A0710"; qctx.fillRect(x, y, 7, 7); qctx.fillStyle = "#fff"; qctx.fillRect(x + 1, y + 1, 5, 5); qctx.fillStyle = "#0A0710"; qctx.fillRect(x + 2, y + 2, 3, 3); };
-  const drawQr = () => { qctx.fillStyle = "#fff"; qctx.fillRect(0, 0, 29, 29);
-    for (let y = 1; y < 28; y++) for (let x = 1; x < 28; x++) { const inF = (x < 9 && y < 9) || (x > 19 && y < 9) || (x < 9 && y > 19); if (!inF && Math.random() < .48) { qctx.fillStyle = Math.random() < .08 ? "#A100FF" : "#0A0710"; qctx.fillRect(x, y, 1, 1); } }
-    finder(1, 1); finder(21, 1); finder(1, 21);
-    $("#qrTok").textContent = "kn_" + Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, "0")).join(""); };
-  drawQr(); setInterval(() => { ttl--; if (ttl <= 0) { ttl = 30; drawQr(); } $("#qrTtl").textContent = ttl; }, 1000);
+  /* «Cómo funciona KNET» (#arquitectura, con su QR ilustrativo) se retiró de la landing (knet-frontend#63) */
 
   /* ---------- Team ---------- */
   $("#team").insertAdjacentHTML("afterbegin", TEAM.map(m => `
@@ -1166,7 +1160,7 @@ export function bootKnetApp() {
   function renderHeader() {
     const chip = $("#userChip");
     chip.hidden = !A.connected; $("#logoutBtn").hidden = !A.connected; $("#notifWrap").hidden = !A.connected; if (!A.connected) closeNotif(); renderNotifCount();
-    $("#navConnect").hidden = inApp || A.connected;
+    $("#navConnect").hidden = inApp; // con sesión pasa a «Ir a mi panel» (knet-frontend#63)
     // Tras «Cerrar sesión» no hay acceso rápido «Continuar como…»: el CTA lleva al formulario de inicio de sesión
     const out = !A.connected && !!A.loggedOut, saved = !A.connected && !out && A.profile;
     const ctaL = A.connected ? t("mine.l") : out ? t("login.l") : saved ? `${t("resume.l")} ${first(A.profile.name)}` : t("connect.l");
@@ -4332,7 +4326,8 @@ export function bootKnetApp() {
 
   function fitNav() {
     const row = $(".nav-row"); if (!row) return;
-    const LEVELS_NAV = ["sub2", "compact", "nosub", "nobrand", "tight"];
+    // Antes de pasar las anclas al menú (compact): cerrar sesión e insignia del usuario solo con icono (knet-frontend#63)
+    const LEVELS_NAV = ["sub2", "nologout", "nochip", "compact", "nosub", "nobrand", "tight"];
     row.classList.remove(...LEVELS_NAV);
     const over = () => row.scrollWidth > row.clientWidth + 1;
     for (const lv of LEVELS_NAV) { if (!over()) break; row.classList.add(lv); }

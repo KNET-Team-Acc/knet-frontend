@@ -1,34 +1,11 @@
 /* Landing renovada: niveles, hero con historia animada, cinta, footer en columnas. */
 
-/* ---- Landing: ruta de niveles y "Cómo funciona" simple ---- */
+/* ---- Landing: ruta de niveles ---- */
 .lp-lvls { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 520px) { .lp-lvls { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .lp-lvl { display: grid; justify-items: center; gap: 4px; padding: 10px 6px; text-align: center; font-size: 12px; border-radius: var(--r-sm); border: 1.5px solid var(--line-strong); background: rgba(var(--w-rgb),.03); }
 .lp-lvl.cur { border-color: var(--t-emerald); box-shadow: 3px 3px 0 rgba(16,185,129,.5); }
 .lp-lvl.locked { opacity: .7; }
-.ar-flow { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); counter-reset: none; }
-.ar-flow li { position: relative; display: flex; gap: 12px; align-items: flex-start; padding: 16px; border-radius: var(--r-md); border: 1.5px solid var(--line-strong); background: rgba(var(--w-rgb),.04); }
-.ar-flow li.hl { border-color: var(--accent); box-shadow: 4px 4px 0 var(--accent); }
-.ar-flow li div { display: grid; gap: 3px; }
-.ar-flow b { font-size: 15px; }
-.ar-flow li span:not(.ar-n) { font-size: 13.5px; color: var(--muted); }
-.ar-n { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; font: 800 13px var(--f-mono); color: #fff; background: var(--accent); }
-@media (min-width: 1024px) { .ar-flow li:not(:last-child)::after { content: "→"; position: absolute; right: -11px; top: 50%; transform: translateY(-50%); font-weight: 800; color: var(--accent-soft); background: var(--bg); padding: 0 1px; z-index: 1; } }
-.ar-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 14px; }
-.ar-list li { display: flex; gap: 8px; align-items: flex-start; }
-.ar-list .ico { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--t-emerald); }
-.ar-tech { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); font: 500 11px var(--f-mono); letter-spacing: .02em; color: var(--muted); }
-.ar-card { display: flex; flex-direction: column; gap: 14px; }
-.ar-tech-box { padding: 0; overflow: hidden; }
-.ar-tech-box summary { display: flex; align-items: center; gap: 10px; padding: 16px 20px; cursor: pointer; font-weight: 700; list-style: none; }
-.ar-tech-box summary::-webkit-details-marker { display: none; }
-.ar-tech-box summary::after { content: "+"; margin-left: auto; font: 700 18px var(--f-mono); color: var(--accent-soft); }
-.ar-tech-box[open] summary::after { content: "−"; }
-.ar-tech-box summary .ico { width: 18px; height: 18px; color: var(--accent-soft); }
-.ar-tech-grid { display: grid; gap: 20px; padding: 4px 20px 20px; border-top: 1px solid var(--line); }
-@media (min-width: 1024px) { .ar-tech-grid { grid-template-columns: 1fr 1fr; } }
-.ar-tech-grid h4 { margin: 14px 0 8px; font: 700 11px var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent-soft); }
-.ar-tech-grid p { font-size: 14px; color: var(--muted); margin-bottom: 10px; }
 
 /* ---- Hero de producto: menos texto, entrada animada ---- */
 .hero-badge { display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px 6px 8px; margin-bottom: 26px; border-radius: 999px; font-size: 12.5px; color: var(--muted); background: rgba(var(--w-rgb),.04); border: 1.5px solid var(--line-strong); }

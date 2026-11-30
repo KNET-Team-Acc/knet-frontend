@@ -21,18 +21,53 @@ export const simUrl = (u) => (typeof u === "string" && /^https?:\/\//i.test(u) ?
 export const level = (xp) => Math.floor(xp / 500) + 1;
 export const fmt = (n) => n.toLocaleString("es-CO");
 
-/** Afinidad 52–97 % entre un evento y una industria: temas en común (+14 c/u) y si el evento es de esa industria (+12) */
-export function simAff(ev, ind) {
-  const mine = IND_INTERESTS[ind] || [], overlap = (ev.tags || []).filter((x) => mine.includes(x)), inInd = (ev.ind || []).includes(ind);
-  return { score: Math.min(97, 52 + overlap.length * 14 + (inInd ? 12 : 0)), overlap, inInd };
+/** Máximo de intereses que se pueden marcar en el simulador (como en el perfil) */
+export const SIM_MAX_INTS = 5;
+/** Temas del catálogo que pesan más según el objetivo elegido */
+export const SIM_OBJ_TAGS = {
+  aprender: ["Agentes de IA", "RAG", "MCP", "IA explicable", "Gemelos digitales", "Datos"],
+  negocios: ["Open Finance", "Métricas de valor", "Escalar IA", "Transición energética", "Cloud"],
+  talento: ["Gestión del cambio", "Gobierno de datos", "Datos", "Escalar IA"],
+};
+
+const openEvents = (events) => events.filter((e) => !e.lvl && !e.demo);
+const simDays = (ev) => ((ev.days || EV_DAYS[ev.id] || []).length ? 1 : 0);
+/** Perfil del simulador: { ind, obj, interests }; un texto = solo la industria con sus intereses de siempre */
+const simProfile = (p) => (typeof p === "string" ? { ind: p, interests: IND_INTERESTS[p] || [] } : { interests: [], ...p });
+
+/** Intereses que ofrece el simulador: primero los de la industria y luego los temas del catálogo, sin repetir */
+export function simInterests(events, ind) {
+  const out = [];
+  [...(IND_INTERESTS[ind] || []), ...openEvents(events).flatMap((e) => e.tags || [])].forEach((x) => { if (x && !out.includes(x)) out.push(x); });
+  return out;
 }
 
-const simDays = (ev) => ((ev.days || EV_DAYS[ev.id] || []).length ? 1 : 0);
+/**
+ * Afinidad bruta (40–98) de un evento con el perfil (knet-frontend#63):
+ * cuántos de tus intereses cubre (hasta +38), cuánto del evento es de tu interés (hasta +14),
+ * si es de tu industria (+8, hasta +4 más cuanto más central sea), temas de tu objetivo (+2 c/u, máx. 2)
+ * y si tiene días confirmados (+1,5).
+ */
+export function simAff(ev, profile) {
+  const { ind, obj, interests } = simProfile(profile);
+  const tags = ev.tags || [], overlap = tags.filter((x) => interests.includes(x));
+  const inds = ev.ind || [], at = inds.indexOf(ind), inInd = at >= 0;
+  const cover = interests.length ? overlap.length / interests.length : 0, focus = tags.length ? overlap.length / tags.length : 0;
+  const objHits = Math.min(2, tags.filter((x) => (SIM_OBJ_TAGS[obj] || []).includes(x)).length);
+  const raw = 40 + 38 * cover + 14 * focus + (inInd ? 8 + 4 * (1 - at / inds.length) : 0) + objHits * 2 + simDays(ev) * 1.5;
+  return { raw: Math.min(98, raw), overlap, inInd };
+}
 
-/** Eventos abiertos (sin nivel mínimo ni demo) de más a menos afín; empate → con días confirmados → orden del catálogo */
-export function simRank(events, ind) {
-  return events.filter((e) => !e.lvl && !e.demo).map((ev, i) => ({ ev, a: simAff(ev, ind), i }))
-    .sort((x, y) => y.a.score - x.a.score || simDays(y.ev) - simDays(x.ev) || x.i - y.i);
+/**
+ * Eventos abiertos (sin nivel mínimo ni demo) de más a menos afín; empate → con días confirmados → orden del catálogo.
+ * Cada evento recibe un porcentaje entero distinto (`a.score`): si dos redondean igual, el de abajo baja un punto.
+ */
+export function simRank(events, profile) {
+  const list = openEvents(events).map((ev, i) => ({ ev, a: simAff(ev, profile), i }))
+    .sort((x, y) => y.a.raw - x.a.raw || simDays(y.ev) - simDays(x.ev) || x.i - y.i);
+  let prev = 100;
+  list.forEach((r) => { prev = Math.max(1, Math.min(Math.round(r.a.raw), prev - 1)); r.a.score = prev; });
+  return list;
 }
 
 /** Respuesta del concierge de ejemplo (HTML con los datos escapados): 0 = cuándo y dónde, 1 = para quién, 2 = otro evento */

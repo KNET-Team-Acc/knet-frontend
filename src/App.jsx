@@ -8,7 +8,6 @@ import ProblemSection from "@/components/landing/ProblemSection";
 import ExperiencesSection from "@/components/landing/ExperiencesSection";
 import SimulatorSection from "@/components/landing/SimulatorSection";
 import VenueSection from "@/components/landing/VenueSection";
-import ArchitectureSection from "@/components/landing/ArchitectureSection";
 import TrustSection from "@/components/landing/TrustSection";
 import AppView from "@/components/app/AppView";
 import SiteFooter from "@/components/layout/SiteFooter";
@@ -36,12 +35,20 @@ export default function App() {
         <Hero />
         <ScrollHint />
         <Marquee />
-        <ProblemSection />
-        <ExperiencesSection />
-        <SimulatorSection />
-        <VenueSection />
-        <ArchitectureSection />
-        <TrustSection />
+        {/* Anclas del header (knet-frontend#63): cada grupo envuelve sus secciones sin cambiar los ids que usa universe.js */}
+        <div className="nav-anchor" id="ciclo">
+          <ProblemSection />
+        </div>
+        <div className="nav-anchor" id="experiencias">
+          <ExperiencesSection />
+        </div>
+        <div className="nav-anchor" id="simulador">
+          <SimulatorSection />
+          <VenueSection />
+        </div>
+        <div className="nav-anchor" id="privacidad">
+          <TrustSection />
+        </div>
       </main>
       <AppView />
       <SiteFooter />

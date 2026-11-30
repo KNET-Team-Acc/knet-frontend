@@ -1,7 +1,16 @@
 import knetLogoImg from "@/assets/knet-logo.webp";
 
+/** Anclas centrales del header (knet-frontend#63): [href, clave I18N de navigation.js, texto ES] */
+const NAV_LINKS = [
+  ["#ciclo", "nav.cycle", "El ciclo"],
+  ["#experiencias", "nav.exp", "Experiencias"],
+  ["#simulador", "nav.sim", "Simulador"],
+  ["#privacidad", "nav.priv", "Privacidad"],
+];
+
 /**
- * Barra superior: marca, idioma, notificaciones, usuario, conexión con LinkedIn y menú móvil.
+ * Barra superior: marca, 4 anclas de la landing, idioma, notificaciones, usuario, «Probar simulador»,
+ * «Conectar LinkedIn» / «Ir a mi panel» (lo decide renderHeader() del motor) y menú móvil.
  */
 export default function Navbar() {
   return (
@@ -21,13 +30,9 @@ export default function Navbar() {
         </a>
         {" "}
         <nav className="nav-landing nav-links" aria-label="Secciones">
-          <a className="navlink" href="#caracteristicas" data-i18n="nav.features">Características</a>
-          {" "}
-          <a className="navlink" href="#demo" data-i18n="nav.demo">Demo Interactiva</a>
-          {" "}
-          <a className="navlink" href="#gamificacion" data-i18n="nav.gam">Gamificación</a>
-          {" "}
-          <a className="navlink" href="#arquitectura" data-i18n="nav.arch">Arquitectura IA</a>
+          {NAV_LINKS.map(([href, key, label]) => (
+            <a key={href} className="navlink" href={href} data-i18n={key}>{label}</a>
+          ))}
         </nav>
         <div className="flex items-center gap-2">
           <button type="button" className="btn btn-ghost btn-sm theme-btn" id="themeBtn" aria-pressed="false" aria-label="Cambiar a modo claro" title="Cambiar a modo claro">
@@ -76,9 +81,14 @@ export default function Navbar() {
           {" "}
           <a href="#perfil" id="userChip" className="user-chip" hidden aria-label="Ir a mi perfil" title="Ir a mi perfil" />
           {" "}
+          <a className="btn btn-ghost btn-sm nav-try" href="#simulador" id="navTry">
+            <i className="ico" data-i="bolt" />
+            <span data-i18n="nav.try">Probar simulador</span>
+          </a>
+          {" "}
           <button className="btn btn-primary btn-sm" data-connect="" id="navConnect">
             <i className="ico" data-i="link" />
-            <span className="hidden sm:inline" id="navLblL">Conectar LinkedIn MCP</span>
+            <span className="hidden sm:inline" id="navLblL">Conectar LinkedIn</span>
             <span className="sm:hidden" id="navLblS">Conectar MCP</span>
           </button>
           {" "}
@@ -106,13 +116,14 @@ export default function Navbar() {
             <span>{"Knowledge Network & Event Technology"}</span>
           </div>
           {" "}
-          <a className="navlink py-3" href="#caracteristicas" data-i18n="nav.features">Características</a>
+          {NAV_LINKS.map(([href, key, label]) => (
+            <a key={href} className="navlink py-3" href={href} data-i18n={key}>{label}</a>
+          ))}
           {" "}
-          <a className="navlink py-3" href="#demo" data-i18n="nav.demo">Demo Interactiva</a>
-          {" "}
-          <a className="navlink py-3" href="#gamificacion" data-i18n="nav.gam">Gamificación</a>
-          {" "}
-          <a className="navlink py-3" href="#arquitectura" data-i18n="nav.arch">Arquitectura IA</a>
+          <a className="btn btn-ghost btn-sm mm-try" href="#simulador">
+            <i className="ico" data-i="bolt" />
+            <span data-i18n="nav.try">Probar simulador</span>
+          </a>
         </div>
       </div>
     </header>

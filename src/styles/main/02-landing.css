@@ -52,6 +52,15 @@
 @media (min-width: 1024px) { .nav-links { display: flex; } .menu-btn { display: none; } }
 .nav-row.compact .nav-links { display: none; }
 .nav-row.compact .menu-btn { display: inline-flex; }
+/* «Probar simulador» (knet-frontend#63): en la barra desde 640 px; si no cabe, queda en el menú móvil */
+.nav-try { display: none; }
+@media (min-width: 640px) { .nav-try { display: inline-flex; } }
+.nav-row.compact .nav-try, body.is-app .nav-try { display: none; }
+.mm-try { justify-self: start; margin: 6px 12px 8px; }
+/* Con sesión no caben todos: primero «Cerrar sesión» y la insignia del usuario quedan solo con icono */
+.nav-row.nologout #logoutBtn span, .nav-row.nochip .uc-txt { display: none !important; }
+.nav-row.nologout #logoutBtn { padding: 8px; min-width: 40px; }
+.nav-row.nochip .user-chip { padding: 4px; }
 /* Nivel 2: si aún no cabe, solo iconos */
 .nav-row.tight .uc-txt, .nav-row.tight #langCur, .nav-row.tight .brand-text, .nav-row.tight #logoutBtn span { display: none !important; }
 .nav-row.tight .user-chip { padding: 4px; }
