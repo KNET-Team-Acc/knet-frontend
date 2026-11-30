@@ -50,10 +50,6 @@ function LevelHero({ level }) {
           </li>
         ))}
       </ol>
-      <button type="button" className="nfc-btn" data-act="nfc">
-        <Icon name="nfc" />
-        <span><b>Simular toque NFC</b><small>Tótem del pabellón · +25 XP</small></span>
-      </button>
     </section>
   );
 }
