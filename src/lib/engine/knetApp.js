@@ -4403,7 +4403,7 @@ export function bootKnetApp() {
       <h4>1. Quiénes somos</h4>${idBlock()}
       <p>KNET (Knowledge Network &amp; Event Technology) es un prototipo funcional creado por el Equipo KNET para el Reto 03 de Accenture, «Reinventar la experiencia de un Summit». No es un producto comercial ni un servicio oficial de Accenture ni de LinkedIn. Las marcas Accenture y LinkedIn pertenecen a sus titulares y se mencionan solo para describir el reto y la integración simulada.</p>
       <h4>2. Aceptación</h4>
-      <p>Para crear tu perfil debes marcar, por separado, la casilla de estos Términos y la de la Política de privacidad. Ninguna casilla viene marcada. Guardamos la fecha, la hora, el formulario y la versión de cada documento que aceptaste. Si cambiamos estos Términos de forma relevante, te pediremos aceptarlos de nuevo.</p>
+      <p>Para crear tu perfil debes marcar la casilla de estos Términos y la de la Política de privacidad, una a una o con «Aceptar todo» cuando la pantalla lo ofrezca. Ninguna casilla viene marcada y puedes desmarcar cualquiera antes de continuar. Guardamos la fecha, la hora, el formulario y la versión de cada documento que aceptaste. Si cambiamos estos Términos de forma relevante, te pediremos aceptarlos de nuevo.</p>
       <h4>3. Edad mínima</h4>
       <p>KNET está dirigido a profesionales que asisten a eventos corporativos. Debes ser mayor de 18 años. No tratamos datos de niños, niñas ni adolescentes.</p>
       <h4>4. Tu perfil</h4>
@@ -4721,13 +4721,28 @@ export function bootKnetApp() {
         ${LI_FIELDS.map(([k, l, h, req]) => `<label class="switch-row" for="li-${k}"><span><b class="font-semibold">${l}</b><span class="block text-mute text-[13px]">${h}</span></span><input type="checkbox" role="switch" class="switch" id="li-${k}" ${req ? "checked disabled" : "checked"}></label>`).join("")}
         <div class="li-never">${svg("lock")}<span>Nunca leemos tus contactos, mensajes, correo ni publicaciones.</span></div>
       </fieldset>
-      <div class="lg-checks" style="margin-top:14px"><div class="lg-check"><input type="checkbox" id="li-auth"><label for="li-auth">${LI_AUTH_TXT}</label></div></div>
+      <div class="lg-checks" style="margin-top:14px"><div class="lg-check lg-all"><input type="checkbox" id="li-all"><label for="li-all"><b class="font-semibold">${t("li.all")}</b><span class="block text-mute text-[13px]">${t("li.allHint")}</span></label></div><div class="lg-check"><input type="checkbox" id="li-auth"><label for="li-auth">${LI_AUTH_TXT}</label></div></div>
       ${legalChecks("li")}
       <p class="pf-err" id="liErr" role="alert" hidden></p>
       <div class="av-foot" style="margin-top:16px"><button type="button" class="btn btn-ghost btn-sm" data-liback><span class="flip-x">${svg("arrow")}</span>Volver</button><button type="button" class="btn btn-primary" data-ligo>${svg("shield")}Autorizar y conectar</button></div>`;
     $("#mcpPerm").dataset.demo = demoMissing ? "1" : "";
+    liAllSync();
     setTimeout(() => { const f = $("#li-work"); if (f) f.focus(); }, 40);
   }
+  /* «Aceptar todo» (no premarcada): marca o desmarca los datos opcionales y las 3 casillas de aceptación, que siguen
+     visibles y se pueden cambiar una a una; si solo hay algunas marcadas queda indeterminada. */
+  const liAllBoxes = () => LI_FIELDS.filter(f => !f[3]).map(f => "#li-" + f[0]).concat(["#li-auth", "#li-tyc", "#li-priv"]).map(id => $(id)).filter(Boolean);
+  function liAllSync() {
+    const all = $("#li-all"); if (!all) return;
+    const boxes = liAllBoxes(), on = boxes.filter(b => b.checked).length;
+    all.checked = on === boxes.length; all.indeterminate = on > 0 && on < boxes.length;
+  }
+  $("#mcpPerm").addEventListener("change", (e) => {
+    const all = $("#li-all"); if (!all) return;
+    // used = la persona hizo clic en «Aceptar todo» (no basta con que todo quede marcado a mano): va al método del consentimiento
+    if (e.target === all) { liAllBoxes().forEach(b => { b.checked = all.checked; }); all.indeterminate = false; all.dataset.used = all.checked ? "1" : ""; if (all.checked) $("#liErr").hidden = true; return; }
+    if (liAllBoxes().includes(e.target)) liAllSync();
+  });
   $("#mcpPerm").addEventListener("click", (e) => {
     if (e.target.closest("[data-liback]")) { startConnect(); return; }
     if (!e.target.closest("[data-ligo]")) return;
@@ -4736,7 +4751,8 @@ export function bootKnetApp() {
     if (need.length) { er.hidden = false; er.textContent = `Para continuar falta: ${need.map(n => n[1]).join(", ")}.`; $(need[0][0]).focus(); return; }
     const scopes = { work: $("#li-work").checked, industry: $("#li-industry").checked, skills: $("#li-skills").checked };
     const campos = ["Nombre"].concat(scopes.work ? ["Cargo y empresa"] : [], scopes.industry ? ["Industria y seniority"] : [], scopes.skills ? ["Habilidades e intereses"] : []);
-    const ev = { tipo: "aceptacion", formulario: "Pantalla de permiso de LinkedIn MCP", metodo: "Casillas de verificación no premarcadas y clic en «Autorizar y conectar»",
+    const metodo = $("#li-all").dataset.used === "1" ? "Casilla «Aceptar todo» no premarcada (marca las casillas, que se pueden desmarcar una a una) y clic en «Autorizar y conectar»" : "Casillas de verificación no premarcadas y clic en «Autorizar y conectar»";
+    const ev = { tipo: "aceptacion", formulario: "Pantalla de permiso de LinkedIn MCP", metodo,
       casillas: [LI_AUTH_TXT, CHECK_TXT.terminos, CHECK_TXT.privacidad], documentos: ["terminos", "privacidad"], autorizacion: { texto: LI_AUTH_TXT, campos }, titular: "Pendiente: se identifica al importar el perfil" };
     if (liMode === "oauth") { startLinkedInOAuth(scopes, ev); return; }
     consentGiven = { at: new Date(), p: logConsent(ev) };

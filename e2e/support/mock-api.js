@@ -8,6 +8,10 @@
  *   los eventos del panel admiten capacity, regs (inscritos) y surveys (respuestas). state.surveysSent = cuerpos de POST /api/me/surveys.
  * El build de las pruebas apunta VITE_API_URL a MOCK_API (ver playwright.config.js).
  */
+import { LEGAL } from "../../src/data/config.js";
+
+/** Versión vigente de Términos y Política (la misma que pide el frontend) */
+export const LEGAL_VERSION = LEGAL.version;
 export const MOCK_API = "http://api.knet.test";
 export const USER_ID = "11111111-2222-4333-8444-555555555555";
 
@@ -17,7 +21,7 @@ export function seedUser(over = {}) {
   return {
     id: USER_ID, email: "e2e@knet.test", name: "Paola Prueba", initials: "PP", role: "Gerente de Producto", company: "Acme",
     industry: "tech", seniority: "Gerencia", location: "Bogotá", interests: ["Datos"], avatar: null, fieldSources: {},
-    linkedinConnected: false, photoUrl: null, emailVerified: false, hasPassword: true, legalVersion: "1.2", isDemo: false,
+    linkedinConnected: false, photoUrl: null, emailVerified: false, hasPassword: true, legalVersion: LEGAL_VERSION, isDemo: false,
     xp: 0, level: 1, levelName: "Explorador", scopes: { profile: true, industry: true, interests: true, network: true }, graphRole: null, ...over,
   };
 }
@@ -179,7 +183,7 @@ export async function installMockApi(page, opts = {}) {
     const me = () => ({ user: state.user, stats: {}, registrations: [...state.registrations] });
 
     // Autenticación
-    if (path === "/api/auth/providers") return json(200, { password: true, linkedin: false, email: !!opts.email, legalVersion: "1.2" });
+    if (path === "/api/auth/providers") return json(200, { password: true, linkedin: false, email: !!opts.email, legalVersion: LEGAL_VERSION });
     // Correo (knet-backend#19): opts.email = hay proveedor. Tokens válidos: "reset-ok-…" y "verify-ok-…"
     if (path === "/api/auth/forgot" && method === "POST") { state.mail.push({ kind: "forgot", value: body.email }); return json(202, { sent: true }); }
     if (path === "/api/auth/reset" && method === "POST") {
@@ -255,7 +259,7 @@ export async function installMockApi(page, opts = {}) {
     if (path === "/api/me/consents" && method === "POST") {
       const c = { id: state.consents.length + 1, type: body.type, hash: `h${state.consents.length + 1}`, payload: { documents: body.documents, details: body.details } };
       state.consents.push(c);
-      return json(201, { consent: c, legalVersion: "1.2", legalRequired: "1.2" });
+      return json(201, { consent: c, legalVersion: LEGAL_VERSION, legalRequired: LEGAL_VERSION });
     }
     if (path === "/api/me/consents") return json(200, { consents: [], chain: { valid: true, brokenAt: null } });
 
@@ -437,10 +441,10 @@ export async function installMockApi(page, opts = {}) {
 
 /** Sesión y perfil ya creados en este navegador (evita el onboarding en las pruebas que no lo prueban) */
 export async function seedSession(page, { xp = 100, xpLocal = 100, extra = {} } = {}) {
-  await page.addInitScript(({ uid, xp, xpLocal, extra }) => {
+  await page.addInitScript(({ uid, xp, xpLocal, extra, legal }) => {
     if (sessionStorage.getItem("e2e-seeded")) return; // solo en la primera carga: las recargas conservan el estado real
     sessionStorage.setItem("e2e-seeded", "1");
-    localStorage.setItem("knet-storage-pref", JSON.stringify({ preferencias: false, fecha: new Date().toISOString(), version: "1.2" }));
+    localStorage.setItem("knet-storage-pref", JSON.stringify({ preferencias: false, fecha: new Date().toISOString(), version: legal }));
     localStorage.setItem("knet-auth", JSON.stringify({ accessToken: "acc-seed", refreshToken: "ref-seed-" + "x".repeat(30), userId: uid, email: "e2e@knet.test" }));
     localStorage.setItem("knet-demo-v1", JSON.stringify({
       // inboundSeeded: sin la solicitud automática de un match (las pruebas de «Solicitudes recibidas» la siembran)
@@ -450,7 +454,7 @@ export async function seedSession(page, { xp = 100, xpLocal = 100, extra = {} } 
         src: { name: "manual", role: "manual", company: "manual", ind: "manual", seniority: "manual", interests: "manual", location: "manual" } },
       ...extra,
     }));
-  }, { uid: USER_ID, xp, xpLocal, extra });
+  }, { uid: USER_ID, xp, xpLocal, extra, legal: LEGAL_VERSION });
 }
 
 /** Conexión aceptada con otro usuario real (como la crea POST /api/me/connections/scan) */

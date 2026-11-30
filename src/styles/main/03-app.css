@@ -882,6 +882,8 @@ mark.todo { background: rgba(255,196,0,.18); color: var(--t-gold); border: 1px d
 .lg-check { display: grid; grid-template-columns: 20px minmax(0,1fr) auto; gap: 10px; align-items: start; padding: 12px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(var(--w-rgb),.03); font-size: 13.5px; line-height: 1.45; }
 .lg-check input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); }
 .lg-check label { cursor: pointer; color: var(--t-soft); }
+.lg-check.lg-all { border-color: rgba(61,107,255,.45); background: rgba(61,107,255,.07); }
+.lg-check.lg-all label { color: var(--fg); }
 .lg-link { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 600; font-size: 13px; color: var(--t-blue); text-decoration: underline; text-underline-offset: 3px; }
 .lg-link svg { width: 13px; height: 13px; }
 @media (max-width: 480px) { .lg-check { grid-template-columns: 20px minmax(0,1fr); } .lg-link { grid-column: 2; } }
