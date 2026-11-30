@@ -1,21 +1,43 @@
 import { useEffect, useRef, useState } from "react";
 import Icon from "@/components/ui/Icon";
-import { IND } from "@/data/industries.js";
 import { LEVELS } from "@/data/gamification.js";
 import { evInitials, fmt, level, sEsc, simAnswer, simUrl, sp, SIM_M, SIM_OBJ, SIM_TAKE, SIM_VIEWS } from "@/lib/landing/simulator.js";
 
 /**
- * Vista previa del evento sugerido (datos reales del catálogo): ficha, afinidad, XP de ejemplo, pestañas y otros
- * eventos. El estado vive en SimulatorSection; aquí solo se pinta (knet-frontend#22).
+ * Eventos sugeridos (datos reales del catálogo) y detalle del elegido (knet-frontend#22, rediseño en #63):
+ * una tarjeta por evento con su afinidad (porcentajes distintos, de simRank) y los intereses en común;
+ * debajo, la ficha del evento abierto con sus pestañas. El estado vive en SimulatorSection; aquí solo se pinta.
  * Los textos del catálogo van cada uno en su <span> para que el traductor en vivo los encuentre.
  */
 const TAB_KEYS = { evento: "sim.tEvent", formato: "sim.tFormat", misiones: "sim.tMissions", concierge: "sim.tConcierge" };
 const Card = ({ children }) => <div className="rounded-xl p-3 bg-white/[.035] border border-white/10 min-w-0">{children}</div>;
 const Html = ({ as: Tag = "span", html, ...rest }) => <Tag {...rest} dangerouslySetInnerHTML={{ __html: html }} />;
-const Skeleton = () => [0, 1, 2].map((i) => <div key={i} className="h-[68px] rounded-xl bg-white/[.04] border border-white/10 shimmer" />);
 
-export default function SimulatorPreview({ t, lang, list, evInfo, ind, obj, view, setView, skeleton, xp, done, onComplete, genKey }) {
-  const top = list[0], ev = top && top.ev, I = (ev && evInfo[ev.id]) || {}, d = IND[ind];
+function EventCard({ t, item, rank, open, onPick, intLabel }) {
+  const { ev, a } = item;
+  return (
+    <button type="button" className="sim-ev" aria-pressed={open} data-sim-ev={ev.id} aria-label={t("sim.evAria", ev.name)} onClick={() => onPick(ev.id)}>
+      <span className="sim-ev-rank mono" aria-hidden="true">{rank}</span>
+      <span className="sim-ev-body">
+        <span className="sim-ev-name"><span>{ev.name}</span></span>
+        <span className="sim-ev-meta"><span>{ev.city}</span>{" · "}<span>{ev.date}</span></span>
+        <span className="sim-ev-tags">
+          {a.overlap.length
+            ? a.overlap.slice(0, 3).map((x) => <span key={x} className="sim-ev-tag">{intLabel(x)}</span>)
+            : <span className="sim-ev-none">{t("sim.noMatch")}</span>}
+        </span>
+      </span>
+      <span className="sim-ev-score">
+        {rank === 1 ? <span className="sim-ev-best">{t("sim.best")}</span> : null}
+        <span className="sim-ev-pct mono tabular" data-sim-pct="" aria-label={t("sim.pctAria", ev.name, a.score)}>{`${a.score}%`}</span>
+        <span className="sim-ev-bar" aria-hidden="true"><i style={{ width: `${a.score}%` }} /></span>
+      </span>
+    </button>
+  );
+}
+
+export default function SimulatorPreview({ t, lang, list, selId, onPick, intLabel, evInfo, obj, view, setView, xp, done, onComplete }) {
+  const cur = list.find((x) => x.ev.id === selId) || list[0], ev = cur && cur.ev, I = (ev && evInfo[ev.id]) || {};
   const tone = Array.isArray(I.tone) && I.tone.length === 2 ? I.tone : ["#A100FF", "#7500C0"];
   const lv = level(xp), into = xp % 500, pct = Math.round((into / 500) * 100);
   const hostRef = useRef(null);
@@ -23,7 +45,7 @@ export default function SimulatorPreview({ t, lang, list, evInfo, ind, obj, view
   const [chat, setChat] = useState([]); // [{ q, a | null }]
   const timers = useRef([]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  useEffect(() => { setChat([]); }, [genKey, ev?.id]); // el concierge vuelve a empezar con cada vista previa
+  useEffect(() => { setChat([]); }, [ev?.id]); // el concierge vuelve a empezar con cada evento
 
   const finish = (e, id, ttl, gain) => {
     const pos = onComplete(id, ttl, gain, e.currentTarget.getBoundingClientRect(), hostRef.current.getBoundingClientRect());
@@ -44,13 +66,8 @@ export default function SimulatorPreview({ t, lang, list, evInfo, ind, obj, view
     evento: ev && (
       <>
         <p className="text-[14px] leading-relaxed"><span>{ev.desc}</span></p>
-        <Card>
-          <div className="flex items-center justify-between gap-3"><span className="font-semibold leading-snug">{t("sim.aff")}</span><span className="mono tabular text-accentsoft" data-sim-aff="">{`${top.a.score}%`}</span></div>
-          <Html as="div" className="text-[13px] text-mute mt-1" html={t("sim.affWhy", sp(d.label), top.a.overlap.length ? top.a.overlap.map(sp).join(", ") : t("sim.affNone"))} />
-        </Card>
-        <div className="flex flex-wrap gap-2">{(ev.tags || []).map((x) => <span key={x} className="chip">{x}</span>)}</div>
+        <div className="flex flex-wrap gap-2">{(ev.tags || []).map((x) => <span key={x} className="chip">{intLabel(x)}</span>)}</div>
         <div className="text-[13px] text-mute flex items-center gap-1.5"><span className="ico flex-none" style={{ width: 14, height: 14 }}><Icon name="pin" /></span><span>{ev.venue}</span></div>
-        {ev.org ? <Html as="div" className="text-[13px] text-mute" html={t("sim.org", sp(ev.org))} /> : null}
         {take ? (
           <div className="text-[13px] text-accentsoft flex gap-1.5 items-start"><span className="ico flex-none" style={{ width: 14, height: 14, marginTop: 3 }}><Icon name="spark" /></span>
             <Html html={t("sim.goal", sEsc(t(SIM_OBJ[obj]).toLowerCase()), sp(take))} /></div>
@@ -67,15 +84,24 @@ export default function SimulatorPreview({ t, lang, list, evInfo, ind, obj, view
           </Card>
         )) : null}
         {I.para ? <div><div className="mono text-[11px] uppercase tracking-[.12em] text-mute">{t("sim.for")}</div><p className="text-[14px] mt-1"><span>{I.para}</span></p></div> : null}
-        {Array.isArray(I.llevas) && I.llevas.length ? (
-          <div><div className="mono text-[11px] uppercase tracking-[.12em] text-mute">{t("sim.take")}</div><ul className="mt-1 grid gap-1 text-[14px] list-disc pl-5">{I.llevas.map((x) => <li key={x}>{x}</li>)}</ul></div>
-        ) : null}
         <Html as="p" className="text-[12px] text-mute" data-sim-note="" html={t("sim.agendaNote")} />
       </>
     ),
     misiones: ev && (
       <>
-        <Html as="p" className="text-[13px] text-mute" html={t("sim.mNote")} />
+        <div className="rounded-xl p-3" style={{ background: "rgba(16,185,129,.07)", border: "1px solid rgba(16,185,129,.3)" }}>
+          <div className="flex justify-between items-center gap-3 mb-2 flex-wrap">
+            <span className="font-semibold flex items-center gap-2 text-[14px]">
+              <i className="ico" style={{ color: "var(--t-emerald)" }}><Icon name="trophy" /></i>
+              <span id="lvlLabel">{`Nivel ${lv} · ${LEVELS[Math.min(lv - 1, LEVELS.length - 1)]}`}</span>
+            </span>
+            {" "}
+            <span className="mono text-sm text-[color:var(--t-emerald)] tabular" id="xpLabel">{`${fmt(xp)} XP`}</span>
+          </div>
+          <div className="xpbar" role="progressbar" aria-label="Progreso de nivel" aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct} id="xpBarWrap">
+            <span id="xpBar" style={{ width: `${pct}%` }} />
+          </div>
+        </div>
         {SIM_M.map(([ic, tk, sk, gain], i) => {
           const id = `${ev.id}:${i}`, isDone = done.has(id), ttl = t(tk);
           return (
@@ -108,55 +134,45 @@ export default function SimulatorPreview({ t, lang, list, evInfo, ind, obj, view
 
   return (
     <div className="glass-deep rounded-[28px] p-5 sm:p-7 grid gap-5 min-w-0 relative" id="app" ref={hostRef}>
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="avatar" id="evTile" aria-hidden="true" style={{ background: `linear-gradient(135deg,${tone[0]},${tone[1]})`, width: "48px", height: "48px" }}>{ev ? evInitials(ev.name) : ""}</div>
-          <div className="min-w-0">
-            <div className="font-display font-bold text-lg leading-tight" id="evName">{ev ? ev.name : t("sim.empty")}</div>
-            <div className="text-mute text-sm" id="evSub">{ev ? <><span>{ev.city}</span>{" · "}<span>{ev.date}</span></> : null}</div>
-          </div>
-        </div>
-        {" "}
-        <a className="chip chip-cyan" id="evSrc" href={src || "#demo"} target="_blank" rel="noopener noreferrer" hidden={!src} aria-label={src ? t("sim.sourceAria", ev.name) : undefined}>
-          <i className="ico"><Icon name="link" /></i>
-          <span>{t("sim.source")}</span>
-        </a>
-      </div>
-      <div className="rounded-2xl p-4" style={{ background: "rgba(16,185,129,.07)", border: "1px solid rgba(16,185,129,.3)" }}>
-        <div className="flex justify-between items-center gap-3 mb-2 flex-wrap">
-          <span className="font-semibold flex items-center gap-2">
-            <i className="ico" style={{ color: "var(--t-emerald)" }}><Icon name="trophy" /></i>
-            <span id="lvlLabel">{`Nivel ${lv} · ${LEVELS[Math.min(lv - 1, LEVELS.length - 1)]}`}</span>
-          </span>
-          {" "}
-          <span className="mono text-sm text-[color:var(--t-emerald)] tabular" id="xpLabel">{`${fmt(xp)} XP`}</span>
-        </div>
-        <div className="xpbar" role="progressbar" aria-label="Progreso de nivel" aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct} id="xpBarWrap">
-          <span id="xpBar" style={{ width: `${pct}%` }} />
-        </div>
-        <div className="text-[12px] text-mute mt-2" id="xpNext">{`${fmt(500 - into)} XP para Nivel ${lv + 1}`}</div>
-      </div>
-      <div className="sim-tabs" role="tablist" aria-label={t("sim.tabsAria")}>
-        {SIM_VIEWS.map((v) => (
-          <button key={v} className="sim-tab" role="tab" aria-selected={view === v} data-view={v} id={`t-${v}`} onClick={() => setView(v)}>{t(TAB_KEYS[v])}</button>
-        ))}
-      </div>
-      {SIM_VIEWS.map((v) => (
-        <div key={v} id={`view-${v}`} className="grid gap-3" role="tabpanel" aria-labelledby={`t-${v}`} hidden={view !== v}>
-          {skeleton && v !== "concierge" ? <Skeleton /> : panels[v]}
-        </div>
-      ))}
       <div>
-        <div className="mono text-[12px] uppercase tracking-[.12em] text-mute mb-3">{t("sim.otherK")}</div>
-        <div className="grid gap-2" id="evOthers">
-          {list.slice(1, 4).map(({ ev: o, a: oa }) => (
-            <div key={o.id} className="flex items-center justify-between gap-3 rounded-xl px-3 py-2 bg-white/[.035] border border-white/10" data-sim-other={o.id}>
-              <div className="min-w-0"><div className="font-semibold text-[14px] leading-snug"><span>{o.name}</span></div><div className="text-[12px] text-mute"><span>{o.city}</span>{" · "}<span>{o.date}</span></div></div>
-              <span className="mono text-[13px] tabular text-accentsoft">{`${oa.score}%`}</span>
+        <div className="flex items-baseline justify-between gap-3 flex-wrap">
+          <h3 className="font-display font-bold text-lg leading-tight">{t("sim.rankK")}</h3>
+          <span className="text-[12px] text-mute">{t("sim.rankHint")}</span>
+        </div>
+        <div className="grid gap-2 mt-3" id="simEvents">
+          {list.length
+            ? list.map((item, i) => <EventCard key={item.ev.id} t={t} item={item} rank={i + 1} open={item === cur} onPick={onPick} intLabel={intLabel} />)
+            : <p className="text-mute text-[14px]">{t("sim.empty")}</p>}
+        </div>
+      </div>
+      {ev ? (
+        <div className="sim-detail grid gap-4">
+          <div className="flex items-start justify-between gap-4 flex-wrap">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="avatar" id="evTile" aria-hidden="true" style={{ background: `linear-gradient(135deg,${tone[0]},${tone[1]})`, width: "44px", height: "44px" }}>{evInitials(ev.name)}</div>
+              <div className="min-w-0">
+                <div className="font-display font-bold text-lg leading-tight" id="evName">{ev.name}</div>
+                <div className="text-mute text-sm" id="evSub"><span>{ev.city}</span>{" · "}<span>{ev.date}</span></div>
+              </div>
+            </div>
+            {" "}
+            <a className="chip chip-cyan" id="evSrc" href={src || "#simulador"} target="_blank" rel="noopener noreferrer" hidden={!src} aria-label={src ? t("sim.sourceAria", ev.name) : undefined}>
+              <i className="ico"><Icon name="link" /></i>
+              <span>{t("sim.source")}</span>
+            </a>
+          </div>
+          <div className="sim-tabs" role="tablist" aria-label={t("sim.tabsAria")}>
+            {SIM_VIEWS.map((v) => (
+              <button key={v} className="sim-tab" role="tab" aria-selected={view === v} data-view={v} id={`t-${v}`} onClick={() => setView(v)}>{t(TAB_KEYS[v])}</button>
+            ))}
+          </div>
+          {SIM_VIEWS.map((v) => (
+            <div key={v} id={`view-${v}`} className="grid gap-3" role="tabpanel" aria-labelledby={`t-${v}`} hidden={view !== v}>
+              {panels[v]}
             </div>
           ))}
         </div>
-      </div>
+      ) : null}
       {pops.map((p) => <span key={p.pid} className="xp-pop" style={{ left: `${p.x}px`, top: `${p.y}px` }}>{`+${p.gain} XP`}</span>)}
     </div>
   );

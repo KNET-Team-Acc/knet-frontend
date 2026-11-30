@@ -1,0 +1,34 @@
+/* «Vista previa de tu evento» (knet-frontend#63): intereses en chips y eventos en tarjetas con su afinidad. */
+
+/* Intereses */
+.sim-int { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: rgba(var(--w-rgb),.03); font-size: 13px; line-height: 1.2; color: var(--fg); transition: border-color .2s, background .2s, opacity .2s; }
+.sim-int:hover:not(:disabled) { background: rgba(var(--w-rgb),.07); }
+.sim-int[aria-pressed="true"] { border-color: var(--accent); background: rgba(161,0,255,.16); box-shadow: 0 0 0 1px var(--accent) inset; font-weight: 600; }
+.sim-int:disabled { opacity: .45; cursor: not-allowed; }
+#demo .ind-btn { min-height: 0; padding-block: 11px; }
+
+/* Tarjetas de eventos */
+.sim-ev { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); background: rgba(var(--w-rgb),.035); text-align: left; transition: border-color .2s, background .2s, transform .2s; }
+.sim-ev:hover { background: rgba(var(--w-rgb),.06); }
+.sim-ev[aria-pressed="true"] { border-color: var(--accent); background: rgba(161,0,255,.1); box-shadow: 0 0 0 1px var(--accent) inset; }
+.sim-ev-rank { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: 12px; font-weight: 700; background: rgba(var(--w-rgb),.08); color: var(--muted); }
+.sim-ev[aria-pressed="true"] .sim-ev-rank { background: var(--accent); color: #fff; }
+.sim-ev-body { display: grid; gap: 3px; min-width: 0; }
+.sim-ev-name { font-weight: 700; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+.sim-ev-meta { font-size: 12.5px; color: var(--muted); }
+.sim-ev-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.sim-ev-tag { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: rgba(16,185,129,.14); color: var(--t-emerald); }
+.sim-ev-none { font-size: 11.5px; color: var(--muted); }
+.sim-ev-score { display: grid; justify-items: end; gap: 4px; min-width: 64px; }
+.sim-ev-best { font: 700 10px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-soft); white-space: nowrap; }
+.sim-ev-pct { font-size: 20px; font-weight: 800; color: var(--accent-soft); line-height: 1; }
+.sim-ev-bar { display: block; width: 64px; height: 4px; border-radius: 999px; background: rgba(var(--w-rgb),.1); overflow: hidden; }
+.sim-ev-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--t-emerald), var(--accent)); }
+.sim-detail { padding-top: 16px; border-top: 1px solid var(--line); }
+
+@media (max-width: 480px) {
+  .sim-ev { grid-template-columns: minmax(0, 1fr) auto; padding: 11px 12px; }
+  .sim-ev-rank { display: none; }
+  .sim-ev-score { min-width: 52px; }
+  .sim-ev-bar { width: 52px; }
+}

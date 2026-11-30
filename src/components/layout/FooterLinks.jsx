@@ -16,11 +16,11 @@ export default function FooterLinks() {
       <nav className="ft-col" aria-label="Producto">
         <h4>Producto</h4>
         {" "}
-        <a href="#caracteristicas">Características</a>
+        <a href="#ciclo" data-i18n="nav.cycle">El ciclo</a>
         {" "}
-        <a href="#demo">Demo interactiva</a>
+        <a href="#experiencias" data-i18n="nav.exp">Experiencias</a>
         {" "}
-        <a href="#arquitectura">Cómo funciona</a>
+        <a href="#simulador" data-i18n="nav.sim">Simulador</a>
         {" "}
         <a href="#" data-open="video">Ver video</a>
       </nav>

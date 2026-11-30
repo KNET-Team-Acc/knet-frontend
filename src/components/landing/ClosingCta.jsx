@@ -16,10 +16,10 @@ export default function ClosingCta() {
           <div className="flex flex-wrap gap-3 mt-8">
             <button className="btn btn-primary" data-connect="">
               <i className="ico" data-i="link" />
-              <span className="cta-connect-lbl">Conectar LinkedIn MCP</span>
+              <span className="cta-connect-lbl">Conectar LinkedIn</span>
             </button>
             {" "}
-            <a href="#demo" className="btn btn-ghost">
+            <a href="#simulador" className="btn btn-ghost">
               <i className="ico" data-i="bolt" />
               Probar el simulador
             </a>

@@ -6,9 +6,8 @@
 .cf-i { display: flex; gap: 12px; padding: 16px 18px; border-radius: 16px; }
 .cf-i .font-semibold { font-weight: 600; }
 .cf-i .text-sm { font-size: 14px; }
-.ar-stage { height: clamp(220px, 38vh, 380px); pointer-events: none; }
-@media (max-width: 959px) { .ar-stage { height: clamp(180px, 30vh, 260px); } }
-html.no-cine .ar-stage { display: none; }
+/* Anclas del header (#ciclo, #experiencias, #simulador, #privacidad): el título no queda debajo de la barra fija */
+.nav-anchor { scroll-margin-top: var(--nav-h, 68px); }
 
 /* el cierre deja ver el núcleo que converge */
 html.has-cine .footer-cta { background: rgba(var(--d-rgb), .42) !important; }
@@ -22,11 +21,11 @@ html.has-cine .footer-cta { -webkit-backdrop-filter: blur(3px) saturate(140%) !i
 #top .cine-copy .h2 { font-size: clamp(1.6rem, 2.5vw, 2.45rem); }
 #top .band:not(.cine-sec) { padding-block: clamp(56px, 7vw, 96px); }
 @media (min-width: 1024px) {
-  #caracteristicas .wrap, #demo > .wrap, #arquitectura > .wrap { zoom: .86; }
+  #caracteristicas .wrap, #demo > .wrap { zoom: .86; }
   #caracteristicas .stage { min-height: 400px; }
 }
 @media (min-width: 1024px) and (max-height: 820px) {
-  #caracteristicas .wrap, #demo > .wrap, #arquitectura > .wrap { zoom: .8; }
+  #caracteristicas .wrap, #demo > .wrap { zoom: .8; }
 }
 
 /* 4 experiencias: al bajar cambia de pestaña (escritorio) */

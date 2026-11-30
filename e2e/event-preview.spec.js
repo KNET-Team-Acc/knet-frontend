@@ -1,37 +1,82 @@
 import { test, expect } from "@playwright/test";
 import { installMockApi } from "./support/mock-api.js";
 
-/** Espera a que la vista previa termine de armarse (chip del registro en «Listo»/«Ready») */
-const ready = (page, txt = "Listo") => expect(page.locator("#agentState")).toHaveText(txt);
-const pickIndustry = async (page, ind, txt = "Listo") => { await page.locator(`#indGrid [data-ind="${ind}"]`).click(); await ready(page, txt); };
-
-/** Textos de la versión anterior del simulador (charlas, salas y cargos inventados) que no deben volver */
+/** Textos de versiones anteriores del simulador (charlas, salas y cargos inventados) que no deben volver */
 const INVENTED = ["Sala Quantum", "Sala Nexus", "Sala Orbit", "Auditorio Principal", "Lab 1", "Lab 3", "Engineering Manager", "Head de Riesgo Digital", "148 sesiones", "Agentes autónomos en producción"];
 
-test("vista previa de tu evento: sugiere eventos reales del catálogo según la industria, sin datos inventados", async ({ page }) => {
+/** Porcentajes de afinidad de las tarjetas, en orden */
+const percents = async (page) => (await page.locator("#simEvents [data-sim-pct]").allTextContents()).map((x) => parseInt(x, 10));
+/** Ids de los eventos, en orden */
+const order = (page) => page.locator("#simEvents [data-sim-ev]").evaluateAll((els) => els.map((e) => e.dataset.simEv));
+
+test("vista previa de tu evento: eventos reales con afinidad distinta por evento según los intereses (knet-frontend#63)", async ({ page }) => {
   await installMockApi(page);
   await page.goto("/");
   const demo = page.locator("#demo"), app = page.locator("#app");
   await expect(demo.locator(".eyebrow")).toHaveText("Vista previa de tu evento");
-  await ready(page);
+  await demo.scrollIntoViewIfNeeded();
 
-  // Tecnología (por defecto): empate de afinidad entre AI Summit y Edutechnia → gana el que tiene días confirmados
+  // Tecnología (por defecto) con sus 3 intereses marcados
+  await expect(page.locator("#indGrid [data-ind='tech']")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#simInts [aria-pressed='true']")).toHaveCount(3);
+  await expect(page.locator("#simIntsCount")).toHaveText("3 de 5");
+  const cards = page.locator("#simEvents [data-sim-ev]");
+  await expect(cards.first()).toBeVisible();
+  const n = await cards.count();
+  expect(n).toBeGreaterThanOrEqual(4);
+
+  // Porcentajes enteros, distintos entre sí y de mayor a menor
+  const p0 = await percents(page);
+  expect(p0).toHaveLength(n);
+  expect(new Set(p0).size).toBe(n);
+  expect(p0).toEqual([...p0].sort((a, b) => b - a));
+  await expect(cards.first()).toContainText("Mejor opción");
   await expect(page.locator("#evName")).toHaveText("Edutechnia 2027");
-  await expect(page.locator("#evSub")).toContainText("Bogotá");
   await expect(page.locator("#evSrc")).toHaveAttribute("href", "https://www.edutechnia.com/");
   await expect(page.locator("#view-evento")).toContainText("Corferias · Bogotá");
-  await expect(page.locator("#view-evento [data-sim-aff]")).toHaveText("78%");
-  await expect(page.locator("#evOthers [data-sim-other]")).toHaveCount(3);
+  await expect(cards.first().locator(".sim-ev-tag")).toContainText(["Agentes de IA"]);
 
-  await pickIndustry(page, "energia");
+  // Sumar intereses de energía cambia los porcentajes y el orden: Andina Link pasa a ser la mejor opción
+  const before = await order(page);
+  await page.locator("#simInts [data-int='Transición energética']").click();
+  await page.locator("#simInts [data-int='Gemelos digitales']").click();
+  await expect(page.locator("#simIntsCount")).toHaveText("5 de 5");
   await expect(page.locator("#evName")).toHaveText("Andina Link Smart Cities Expo 2027");
-  await expect(page.locator("#view-evento [data-sim-aff]")).toHaveText("92%");
+  const p1 = await percents(page);
+  expect(new Set(p1).size).toBe(p1.length);
+  expect(p1).not.toEqual(p0);
+  expect(await order(page)).not.toEqual(before);
+  await expect(cards.first().locator(".sim-ev-tag")).toHaveText(["Transición energética", "Gemelos digitales"]);
 
-  await pickIndustry(page, "banca");
+  // Máximo 5 intereses: el resto queda deshabilitado hasta quitar uno
+  await expect(page.locator("#simInts [aria-pressed='false']").first()).toBeDisabled();
+  await page.locator("#simInts [data-int='MCP']").click();
+  await expect(page.locator("#simIntsCount")).toHaveText("4 de 5");
+  await expect(page.locator("#simInts [aria-pressed='false']").first()).toBeEnabled();
+
+  // Quitar todos los intereses: siguen siendo distintos (los desempata industria, objetivo y fechas)
+  for (const x of await page.locator("#simInts [aria-pressed='true']").evaluateAll((els) => els.map((e) => e.dataset.int))) {
+    await page.locator(`#simInts [data-int='${x}']`).click();
+  }
+  await expect(page.locator("#simIntsCount")).toHaveText("0 de 5");
+  const p2 = await percents(page);
+  expect(new Set(p2).size).toBe(p2.length);
+  await expect(cards.first().locator(".sim-ev-none")).toHaveText("Sin intereses en común");
+
+  // Cambiar de industria restablece sus intereses; banca → AI Summit
+  await page.locator("#indGrid [data-ind='banca']").click();
+  await expect(page.locator("#simInts [aria-pressed='true']")).toHaveCount(3);
   await expect(page.locator("#evName")).toHaveText("AI Summit Colombia 2027");
   await expect(page.locator("#evSub")).toContainText("fecha por confirmar");
 
-  // Formato: bloques publicados en la ficha del evento + aviso de que la agenda la publica el organizador
+  // Elegir otra tarjeta abre su detalle
+  await page.locator("#simEvents [data-sim-ev='and']").click();
+  await expect(page.locator("#simEvents [data-sim-ev='and']")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#evName")).toHaveText("Andina Link Smart Cities Expo 2027");
+  await page.locator("#simEvents [data-sim-ev='ais']").click();
+  await expect(page.locator("#evName")).toHaveText("AI Summit Colombia 2027");
+
+  // Formato: bloques publicados en la ficha + aviso de que la agenda la publica el organizador
   await page.click("#t-formato");
   await expect(page.locator("#view-formato")).toBeVisible();
   await expect(page.locator("#view-formato")).toContainText("Por confirmar");
@@ -51,36 +96,35 @@ test("vista previa de tu evento: sugiere eventos reales del catálogo según la 
   await expect(page.locator("#view-misiones .mission.done")).toHaveCount(1);
 
   for (const txt of INVENTED) await expect(app).not.toContainText(txt);
-  await expect(page.locator("#console")).not.toContainText("148 sesiones");
 });
 
-test("vista previa de tu evento: textos en inglés con clave al cambiar de idioma", async ({ page }) => {
+test("vista previa de tu evento: textos e intereses en inglés al cambiar de idioma", async ({ page }) => {
   await installMockApi(page);
   await page.addInitScript(() => localStorage.setItem("knet-storage-pref", JSON.stringify({ preferencias: false })));
   await page.goto("/");
-  await ready(page);
+  await expect(page.locator("#evName")).toHaveText("Edutechnia 2027");
 
   await page.click("#langBtn");
   await page.click('#langMenu [data-lang="en"]');
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
-  await ready(page, "Ready");
   await expect(page.locator("#demo .eyebrow")).toHaveText("Your event preview");
-  await expect(page.locator("#genBtn")).toContainText("See my event preview");
+  await expect(page.locator("#demo h2")).toHaveText("Pick your interests and see which real events fit you.");
+  await expect(page.locator("#simIntsCount")).toHaveText("3 of 5");
+  await expect(page.locator("#simInts [data-int='Agentes de IA']")).toHaveText("AI agents");
+  await expect(page.locator("#simEvents [data-sim-ev]").first()).toContainText("Best fit");
   await expect(page.locator("#t-evento")).toHaveText("The event");
-  await expect(page.locator("#console")).toContainText("Preview ready in");
-  await expect(page.locator("#evName")).toHaveText("Edutechnia 2027");
   await page.click("#t-concierge");
   await expect(page.locator('#view-concierge [data-sq="0"]')).toHaveText("When and where is it?");
   await page.click("#t-formato");
   await expect(page.locator("#view-formato [data-sim-note]")).toContainText("KNET doesn’t make them up");
 
-  await pickIndustry(page, "energia", "Ready");
+  await page.locator("#indGrid [data-ind='energia']").click();
   await expect(page.locator("#evName")).toHaveText("Andina Link Smart Cities Expo 2027");
 
   await page.click("#langBtn");
   await page.click('#langMenu [data-lang="es"]');
   await expect(page.locator("html")).toHaveAttribute("lang", "es");
-  await ready(page);
   await expect(page.locator("#demo .eyebrow")).toHaveText("Vista previa de tu evento");
   await expect(page.locator("#t-evento")).toHaveText("El evento");
+  await expect(page.locator("#simInts [data-int='Transición energética']")).toHaveText("Transición energética");
 });

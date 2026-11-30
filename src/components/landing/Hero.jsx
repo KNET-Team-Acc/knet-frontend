@@ -49,7 +49,7 @@ export default function Hero() {
             </button>
           </div>
           {" "}
-          <a href="#demo" className="hero-link rv" style={{ "--d": ".64s" }} data-i18n-html="hero.link">
+          <a href="#simulador" className="hero-link rv" style={{ "--d": ".64s" }} data-i18n-html="hero.link">
             o prueba el simulador sin conectar{" "}
             <span aria-hidden="true">↓</span>
           </a>
