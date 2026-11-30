@@ -11,7 +11,8 @@ import TabHead from "./TabHead";
  * los modales del motor (Mis conexiones y perfil), así que llegan como HTML (EngineHtml).
  *
  * Acciones en el motor por delegación en #appPanel: data-act (person, chat, qrcam/qrscan, goto…), data-crm/cyes/cno/
- * cmsg/cprof/cgo (Mis conexiones), data-inacc/indec, data-attconn/attcancel (directorio) y data-avprof (avatar → perfil).
+ * cmsg/cprof/cgo (Mis conexiones), data-inacc/indec, data-attconn/attcancel/attcard (directorio: la tarjeta abre el perfil)
+ * y data-avprof (avatar → perfil).
  * Se conservan #networkCard, #qrCard, #connsCard, #matchesCard y #attendeesCard (enlaces internos y E2E).
  */
 
@@ -126,9 +127,9 @@ function Attendees({ att }) {
       {att.status ? <p className="att-empty" role={att.loading ? "status" : undefined}>{att.status}</p> : (
         <ul className="att-grid">
           {att.items.map((a) => (
-            <li key={a.n} className="att">
+            <li key={a.n} className="att" data-attcard={a.n}>
               <div className="att-top">
-                <span className={`conn-av cc-av${faceCls(a.av)}`} style={{ "--h": a.hue }}><Face av={a.av} /></span>
+                <AvProf av={a.av} cls="conn-av cc-av" style={{ "--h": a.hue }} />
                 <div className="min-w-0"><div className="cc-name"><span>{a.name}</span></div><div className="cc-role">{a.role}</div></div>
               </div>
               {a.common.length || a.rest.length ? (

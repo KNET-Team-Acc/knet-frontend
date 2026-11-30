@@ -167,3 +167,68 @@ test("tarjeta de perfil: foto, avatar o iniciales al abrirla desde Mi red (y ava
   await close();
   expect(errors).toEqual([]);
 });
+
+/* knet-frontend#67: en el directorio del evento, el avatar (botón, también con teclado) y la tarjeta abren el perfil de la
+   persona con su foto/avatar, cargo, intereses y la acción según la relación; los botones de la tarjeta no lo abren. */
+test("directorio: el avatar o la tarjeta de un asistente abren su perfil con su cara, datos y acción para conectar", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const AV = { gender: "mujer", skin: 0, hair: "bob", hairColor: 2, outfit: 3, acc: "audifonos", beard: false };
+  const uid = (n) => `dddddddd-0000-4000-8000-00000000000${n}`;
+  const photo = `/api/users/${uid(1)}/photo?v=1700000000000`;
+  const attendees = [
+    { userId: uid(1), name: "Mara Foto", initials: "MF", headline: "Data Lead · Rappi", industry: "tech", interests: ["Datos", "MCP"], photoUrl: photo, avatar: null },
+    { userId: uid(2), name: "Nico Avatar", initials: "NA", headline: "CTO · Nubia", industry: "tech", interests: [], photoUrl: null, avatar: AV },
+  ];
+  const api = await installMockApi(page, { attendees });
+  await seedSession(page);
+  await page.goto("/#red");
+  await waitSync(api);
+  const card = page.locator("#attendeesCard");
+  await expect(card.locator(".att")).toHaveCount(2);
+  const modal = page.locator("#m-person"), face = modal.locator(".person-id > :first-child");
+  const K1 = `u:${uid(1)}`, K2 = `u:${uid(2)}`;
+
+  // Avatar con teclado (Enter) → perfil con foto, cargo, intereses y «Enviar solicitud de conexión»
+  const av1 = card.locator(`[data-avprof="${K1}"]`);
+  await expect(av1.locator("img.peer-photo")).toHaveAttribute("src", `${MOCK_API}${photo}`);
+  await av1.focus();
+  await page.keyboard.press("Enter");
+  await expect(modal).toBeVisible();
+  await expect(page.locator("#personName")).toHaveText("Mara Foto");
+  await expect(modal).toContainText("Data Lead · Rappi");
+  await expect(modal).toContainText("Directorio del evento");
+  await expect(modal).toContainText("Datos");
+  await expect(modal).toContainText("MCP");
+  await expect(face.locator("img.peer-photo")).toHaveAttribute("src", `${MOCK_API}${photo}`);
+  await expect(page.locator("#personStatus")).toHaveText("Aún no conectan");
+
+  // Conectar desde la tarjeta: solicitud real por peerUserId; la tarjeta pasa a «Solicitud enviada»
+  await modal.locator('[data-pact="connect"]').click();
+  await expect.poll(() => api.peerRequests.length).toBe(1);
+  expect(api.peerRequests[0]).toMatchObject({ peerUserId: uid(1), source: "request" });
+  await expect(page.locator("#personStatus")).toContainText("Solicitud enviada");
+  await expect(modal.locator('[data-pact="cancel"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(modal).toBeHidden();
+  await expect(card.locator(`[data-attcancel="${K1}"]`)).toBeVisible();
+
+  // Clic en la tarjeta (fuera de los botones) → perfil con su avatar
+  await card.locator(`[data-attcard="${K2}"] .cc-role`).click();
+  await expect(modal).toBeVisible();
+  await expect(page.locator("#personName")).toHaveText("Nico Avatar");
+  await expect(face.locator("svg.av-svg")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(modal).toBeHidden();
+
+  // El botón «Conectar» de la tarjeta del directorio no abre el perfil
+  await card.locator(`[data-attconn="${uid(2)}"]`).click();
+  await expect.poll(() => api.peerRequests.length).toBe(2);
+  await expect(modal).toBeHidden();
+
+  // Desde «Solicitudes enviadas» el avatar también abre el perfil
+  await page.locator(`#sentSec [data-avprof="${K2}"]`).click();
+  await expect(page.locator("#personName")).toHaveText("Nico Avatar");
+  await expect(face.locator("svg.av-svg")).toBeVisible();
+  expect(errors).toEqual([]);
+});
