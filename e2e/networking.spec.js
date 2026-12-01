@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { installMockApi, seedSession, engineState, goOnline, peerConnection, catalogConnection, fakeEventSource, peerKey } from "./support/mock-api.js";
 import { goTab } from "./support/ui.js";
+import { fakeCamera } from "./support/camera.js";
 
 /** Espera a que termine el sync (GET /api/me/connections es una de sus lecturas) */
 const waitSync = (api, n = 1) => expect.poll(() => api.log.filter((r) => r.path === "/api/me/connections").length).toBeGreaterThanOrEqual(n);
@@ -116,14 +117,6 @@ test("QR dinámico: con cuenta muestra el token del servidor y el escáner real;
   await expect(page.locator('#qrCard [data-act="qrscan"]')).toBeVisible();
   await expect(page.locator('#qrCard [data-act="qrcam"]')).toHaveCount(0);
 });
-
-/** Cámara y BarcodeDetector falsos: el detector devuelve window.__qrValue */
-async function fakeCamera(page) {
-  await page.addInitScript(() => {
-    navigator.mediaDevices.getUserMedia = async () => { const c = document.createElement("canvas"); c.width = c.height = 64; c.getContext("2d").fillRect(0, 0, 64, 64); return c.captureStream(5); };
-    window.BarcodeDetector = class { static async getSupportedFormats() { return ["qr_code"]; } async detect() { return window.__qrValue ? [{ rawValue: window.__qrValue }] : []; } };
-  });
-}
 
 test("escáner (backend anterior): un QR válido crea la conexión real con la XP del servidor; el propio muestra el error y no conecta", async ({ page }) => {
   const api = await installMockApi(page, { scanAccepts: true });

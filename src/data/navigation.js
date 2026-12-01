@@ -489,3 +489,23 @@ const AUTH_EN = {
 };
 Object.assign(I18N.es, AUTH_ES);
 Object.assign(I18N.en, AUTH_EN);
+
+/* Check-in por escaneo en la Agenda (ck.*, knet-frontend#69): la XP solo llega con el QR / tag de esa sesión */
+const CK_ES = {
+  "ck.chip": "Check-in de la sesión", "ck.title": "Escanea el QR de la sesión",
+  "ck.hint": "Apunta al QR de KNET en la entrada de {0}. La XP solo se suma con el código de esta sesión.",
+  "ck.other": "Este QR es de «{0}». Escanea el de {1}.", "ck.otherUnknown": "Este QR es de otra sesión. Escanea el de {0}.",
+  "ck.conn": "Ese es el QR de conexión de un asistente, no el de la sesión.", "ck.foreign": "Ese QR no es de una sesión de KNET.",
+  "ck.cancelBtn": "Cancelar", "ck.cancel": "Check-in cancelado",
+  "ck.noXp": "No se sumó XP: el check-in solo cuenta al escanear el código de la sesión.",
+};
+const CK_EN = {
+  "ck.chip": "Session check-in", "ck.title": "Scan the session QR",
+  "ck.hint": "Point at the KNET QR at the entrance of {0}. XP is only added with this session’s code.",
+  "ck.other": "This QR belongs to “{0}”. Scan the one for {1}.", "ck.otherUnknown": "This QR belongs to another session. Scan the one for {0}.",
+  "ck.conn": "That’s an attendee’s connection QR, not the session’s.", "ck.foreign": "That QR isn’t from a KNET session.",
+  "ck.cancelBtn": "Cancel", "ck.cancel": "Check-in canceled",
+  "ck.noXp": "No XP was added: check-in only counts when you scan the session’s code.",
+};
+Object.assign(I18N.es, CK_ES);
+Object.assign(I18N.en, CK_EN);

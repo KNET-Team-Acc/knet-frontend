@@ -31,6 +31,7 @@ import { queueOp as queueOpIn, flushQueue, moveXp as moveXpIn, adoptServerAction
 import { api, ApiError, isOffline, API_URL, getUserId, setUserId, apiEnabled, hasSession, sessionUserId, sessionEmail, clearSession, accountAvailable, onApiEvent, streamUrl, qrTokenExpiry } from "@/services/api.js";
 import qrcode from "qrcode-generator";
 import { createOrganizer } from "@/lib/engine/organizer.js";
+import { checkinCode, matchCheckin } from "@/lib/engine/checkin-code.js";
 
 /**
  * Arranca KNET sobre el DOM renderizado por React. Llamar una sola vez.
@@ -110,7 +111,7 @@ export function bootKnetApp() {
   /* ---------- Modals ---------- */
   let lastFocus = null, sceneTimer = null;
   const openModal = (id) => { lastFocus = document.activeElement; const m = $("#m-" + id); m.hidden = false; document.body.style.overflow = "hidden"; setTimeout(() => (m.querySelector("[data-close]") || m).focus(), 30); if (id === "video") startScenes(); };
-  const closeModal = (m) => { m.hidden = true; document.body.style.overflow = ""; if (m.id === "m-video") stopScenes(); if (m.id === "m-avatar") stopPhotoCam(); lastFocus && lastFocus.focus(); };
+  const closeModal = (m) => { m.hidden = true; document.body.style.overflow = ""; if (m.id === "m-video") stopScenes(); if (m.id === "m-avatar") stopPhotoCam(); if (m.id === "m-qrscan") checkinClosed(); lastFocus && lastFocus.focus(); };
   $$("[data-open]").forEach(b => b.addEventListener("click", (e) => { e.preventDefault(); openModal(b.dataset.open); }));
   $$(".modal").forEach(m => { m.addEventListener("click", e => { if (m.dataset.locked) return; if (e.target === m || e.target.closest("[data-close]")) closeModal(m); }); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") $$(".modal").forEach(m => { if (!m.hidden && !m.dataset.locked) closeModal(m); }); });
@@ -3200,6 +3201,8 @@ export function bootKnetApp() {
   /* ---- Mi QR de Conexión Rápida + simulación de escaneo ---- */
   
   let qrOpen = false, qrTimer = 0, qrEpoch = 0, scanRun = 0, scanCur = null;
+  /* Check-in por escaneo en curso (knet-frontend#69): { sid, done }. Cerrar el modal sin validar = cancelado, sin XP */
+  let ck = null;
   const hashStr = (t) => { let h = 2166136261; for (const c of String(t)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
   const qrEpochNow = () => Math.floor(Date.now() / 30000);
   const qrToken = () => "knet:" + (hashStr(PERSONAS[A.ind].name + "|" + qrEpochNow()) >>> 0).toString(36).padStart(7, "0").slice(0, 7);
@@ -3736,8 +3739,9 @@ export function bootKnetApp() {
   const qsHead = (chip, title) => `<div class="mh"><div>${chip}<h3 id="qsTitle" class="font-display font-bold text-xl" style="margin-top:10px">${title}</h3></div><button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar">${svg("x")}</button></div>`;
   function scanProblem(title, sub, retry = "cam") {
     stopCam(); stopNfc();
+    if (ck && retry === "cam") retry = "ckcam"; // reintentar el check-in de la misma sesión, no el escáner de conexiones
     $("#qsBody").innerHTML = `${qsHead(`<span class="chip">${svg("info")}No se pudo completar</span>`, esc(title))}
-      <p class="text-mute">${esc(sub)}</p>
+      <p class="text-mute">${esc(sub)}</p>${ck ? `<p class="text-[13px] text-mute">${esc(t("ck.noXp"))}</p>` : ""}
       <div class="av-foot"><button type="button" class="btn btn-ghost btn-sm" data-close>Cerrar</button>${retry ? `<button type="button" class="btn btn-primary btn-sm" data-qs="${retry}">${svg("qr")}Intentarlo de nuevo</button>` : ""}</div>`;
     if ($("#m-qrscan").hidden) openModal("qrscan");
   }
@@ -3766,12 +3770,57 @@ export function bootKnetApp() {
       return r ? r.data : null;
     };
   }
+  const camBox = (msg, foot = "") => `<div class="qs-scan"><div class="qs-phone"><div class="qs-cam qs-live"><video id="qsVideo" playsinline muted autoplay aria-label="Vista de la cámara"></video><span class="qs-beam"></span><span class="ar-corner tl"></span><span class="ar-corner tr"></span><span class="ar-corner bl"></span><span class="ar-corner br"></span></div></div>
+        <p class="text-[14px] text-mute" id="qsMsg" role="status" style="text-align:center">${msg}</p></div>${foot}`;
   async function startCamScan() {
-    stopCam(); stopNfc(); const run = ++scanRun; scanCur = null;
+    stopCam(); stopNfc(); ck = null; const run = ++scanRun; scanCur = null;
     $("#qsBody").innerHTML = `${qsHead(`<span class="chip chip-cyan">${svg("qr")}Cámara</span>`, "Escanea el QR de otro asistente")}
-      <div class="qs-scan"><div class="qs-phone"><div class="qs-cam qs-live"><video id="qsVideo" playsinline muted autoplay aria-label="Vista de la cámara"></video><span class="qs-beam"></span><span class="ar-corner tl"></span><span class="ar-corner tr"></span><span class="ar-corner bl"></span><span class="ar-corner br"></span></div></div>
-        <p class="text-[14px] text-mute" id="qsMsg" role="status" style="text-align:center">Apunta al código de su tarjeta «Mi QR de Conexión Rápida».</p></div>`;
+      ${camBox("Apunta al código de su tarjeta «Mi QR de Conexión Rápida».")}`;
     if ($("#m-qrscan").hidden) openModal("qrscan");
+    camRun(run, (txt) => {
+      if (/^knet1\./.test(txt)) { stopCam(); submitScan(txt); return true; }
+      qsMsg("Ese QR no es de KNET. Apunta al código de su tarjeta «Mi QR de Conexión Rápida».");
+      return false;
+    });
+  }
+  /* ---- Check-in por escaneo (knet-frontend#69): «Check-in» abre la cámara y solo registra la asistencia (y suma la XP,
+     una vez) si el QR es el de ESA sesión (checkinCode: «knet:checkin:<evento:día:slot>» o URL con #checkin=). ---- */
+  function checkinScan(sid) {
+    const s = sessionById(sid); if (!s || A.attended.includes(s.id) || isEnded("ev:" + s.ev)) return;
+    stopCam(); stopNfc(); const run = ++scanRun; scanCur = null; ck = { sid: s.id, done: false };
+    $("#qsBody").innerHTML = `${qsHead(`<span class="chip chip-emerald">${svg("qr")}${esc(t("ck.chip"))}</span>`, esc(t("ck.title")))}
+      <p class="text-[14px]" style="margin:-4px 0 10px"><b>${esc(s.ttl)}</b> <span class="text-mute">· ${esc(s.tm)} · ${esc(s.room)}</span></p>
+      ${camBox(esc(t("ck.hint").replace("{0}", s.room)), `<div class="av-foot"><button type="button" class="btn btn-ghost btn-sm" data-close>${esc(t("ck.cancelBtn"))}</button></div>`)}`;
+    if ($("#m-qrscan").hidden) openModal("qrscan");
+    camRun(run, (txt) => {
+      const r = matchCheckin(txt, s.id);
+      if (r.ok) { stopCam(); checkinOk(s, "qr"); return true; }
+      qsMsg(checkinMiss(r, s));
+      return false;
+    });
+  }
+  /* Mensaje cuando el código leído (QR o NFC) no es el de la sesión */
+  function checkinMiss(r, s) {
+    if (r.reason === "other") { const o = sessionById(r.code); return o ? t("ck.other").replace("{0}", o.ttl).replace("{1}", s.room) : t("ck.otherUnknown").replace("{0}", s.room); }
+    return t(r.reason === "conn" ? "ck.conn" : "ck.foreign");
+  }
+  /* Código validado: asistencia + XP una sola vez (la API también la otorga una vez: 409 si ya existía) */
+  function checkinOk(s, method) {
+    if (ck) ck.done = true;
+    if (!$("#m-qrscan").hidden) closeModal($("#m-qrscan"));
+    ck = null;
+    if (A.attended.includes(s.id)) return;
+    award(() => A.attended.push(s.id), CHECKIN_XP, `${method === "nfc" ? "Check-in NFC" : "Check-in"} · ${s.ttl} (${evById(s.ev).city}, Día ${s.day + 1})`, method);
+    apiRun({ t: "checkin", id: s.id, method });
+  }
+  /* El modal de escaneo se cerró: si había un check-in sin validar, se avisa de que no sumó XP */
+  function checkinClosed() {
+    const c = ck; ck = null; if (!c || c.done) return;
+    ++scanRun; stopCam(); stopNfc();
+    toast(`<b>${esc(t("ck.cancel"))}</b><div class="text-[13px] text-mute">${esc(t("ck.noXp"))}</div>`, "info");
+  }
+  /* Lector de la cámara: onText(texto) devuelve true cuando ya no hay que seguir leyendo */
+  async function camRun(run, onText) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       scanProblem("La cámara no está disponible", window.isSecureContext ? "Tu navegador no permite usar la cámara desde esta página." : "La cámara solo funciona en una conexión segura (HTTPS).", null); return;
     }
@@ -3788,10 +3837,8 @@ export function bootKnetApp() {
       if ($("#m-qrscan").hidden) { stopCam(); return; }
       let txt = null; try { txt = await detect(v); } catch (e) { txt = null; }
       if (!cam || cam.run !== run) return;
-      if (txt) {
-        if (/^knet1\./.test(txt)) { stopCam(); submitScan(txt); return; }
-        qsMsg("Ese QR no es de KNET. Apunta al código de su tarjeta «Mi QR de Conexión Rápida».");
-      }
+      if (txt && onText(txt)) return;
+      if (!cam || cam.run !== run) return;
       cam.t = setTimeout(tick, 220);
     };
     tick();
@@ -3900,14 +3947,14 @@ export function bootKnetApp() {
     for (const r of (message && message.records) || []) {
       let t = "";
       try { if (r.data) t = new TextDecoder(r.encoding || "utf-8").decode(r.data); } catch (e) { t = ""; }
-      const m = /(?:knet:checkin:|[#?&]checkin=)([a-z0-9]+:\d+:\d+)/i.exec(t);
-      if (m) return m[1].toLowerCase();
+      const code = checkinCode(t);
+      if (code) return code;
     }
     return null;
   }
   async function nfcCheckin(sid) {
     const s = sessionById(sid); if (!s || A.attended.includes(s.id) || isEnded("ev:" + s.ev) || !nfcOk()) return;
-    stopCam(); stopNfc(); const run = ++scanRun; scanCur = null;
+    stopCam(); stopNfc(); const run = ++scanRun; scanCur = null; ck = { sid: s.id, done: false };
     $("#qsBody").innerHTML = `${qsHead(`<span class="chip chip-cyan">${svg("nfc")}Check-in NFC</span>`, "Acerca tu teléfono al tag NFC")}
       <div class="qs-scan"><div class="nfc-pulse" aria-hidden="true">${svg("nfc")}</div>
         <p class="text-[14px] text-mute" id="qsMsg" role="status" style="text-align:center">Busca el tag de KNET en la entrada de <b class="text-ink">${esc(s.room)}</b> y acerca la parte trasera del teléfono.</p></div>
@@ -3922,10 +3969,7 @@ export function bootKnetApp() {
         const code = nfcSessionCode(ev.message);
         if (!code) { qsMsg("Este tag no es de una sesión de KNET."); return; }
         if (code !== s.id) { const o = sessionById(code); qsMsg(o ? `Este tag es de «${o.ttl}». Acércate al de ${s.room}.` : "Este tag es de otra sesión."); return; }
-        stopNfc(); closeModal($("#m-qrscan"));
-        if (A.attended.includes(s.id)) return;
-        award(() => A.attended.push(s.id), CHECKIN_XP, `Check-in NFC · ${s.ttl} (${evById(s.ev).city}, Día ${s.day + 1})`, "nfc");
-        apiRun({ t: "checkin", id: s.id, method: "nfc" });
+        stopNfc(); checkinOk(s, "nfc");
       };
       reader.onreadingerror = () => { if (run === scanRun) qsMsg("No pudimos leer el tag. Vuelve a acercar el teléfono."); };
       await reader.scan({ signal: ctl.signal });
@@ -3993,7 +4037,7 @@ export function bootKnetApp() {
   /* Sin QR dinámico (sin API, sin cuenta o servidor sin el endpoint) no hay asistentes reales a los que conectar:
      se explica cómo activarlo en vez de inventar a alguien. */
   async function simulateScan() {
-    ++scanRun; scanCur = null;
+    ++scanRun; scanCur = null; ck = null;
     const linked = accountReady() && !!A.apiLinked, canAuth = apiEnabled && !linked;
     const why = !apiEnabled ? "Esta versión de KNET funciona sin servidor, así que no hay otros asistentes con quién conectar. Abre KNET con tu cuenta para escanear credenciales reales."
       : linked ? "El servidor de KNET aún no emite códigos QR firmados. Vuelve a intentarlo en unos minutos."
@@ -4047,6 +4091,7 @@ export function bootKnetApp() {
     if (b.dataset.qs === "again") simulateScan();
     if (b.dataset.qs === "auth") { closeModal($("#m-qrscan")); openAuth(); }
     if (b.dataset.qs === "cam") startCamScan();
+    if (b.dataset.qs === "ckcam" && ck) checkinScan(ck.sid);
     if (b.dataset.qs === "chat") { closeModal($("#m-qrscan")); openChat(b.dataset.v); }
   });
 
@@ -5223,7 +5268,7 @@ export function bootKnetApp() {
     if (a === "ask") { ask(v, b.dataset.l); return; }
     if (a === "agses") { openAgendaSession(v); return; }
     if (a === "kvinfo") { const box = document.getElementById(v), open = box.hidden; box.hidden = !open; b.setAttribute("aria-expanded", String(open)); return; }
-    if (a === "attend") { const s = sessionById(v); if (!s || A.attended.includes(s.id) || isEnded("ev:" + s.ev)) return; award(() => A.attended.push(s.id), CHECKIN_XP, `Check-in · ${s.ttl} (${evById(s.ev).city}, Día ${s.day + 1})`, "qr"); apiRun({ t: "checkin", id: s.id }); return; }
+    if (a === "attend") { checkinScan(v); return; } // abre la cámara: la XP solo llega al escanear el QR de esa sesión (#69)
     if (a === "connect") { connectMatch(keyOf(v)); return; } // v = clave de la persona (o su nombre en mensajes guardados antes de #33)
     if (a === "person") { openPerson(keyOf(v)); return; }
     if (a === "chat") { openChat(keyOf(v)); return; }
