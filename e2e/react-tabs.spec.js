@@ -144,3 +144,26 @@ test("Misiones (React): invitar a una misión grupal, verla en curso y completar
   await expect.poll(async () => (await engineState(page)).xp).toBeGreaterThan(xp0);
   expect(key.startsWith("u:")).toBe(true);
 });
+
+test("Misiones grupales: con una sola conexión sigue habiendo «Otra sugerencia» (primero la conexión, luego tus matches)", async ({ page }) => {
+  const PEER = "Diego R.";
+  // Matches del catálogo (GET /api/contacts) con los que aún no conectas
+  const contact = (id, name) => ({ id, userId: null, name, initials: name.slice(0, 2).toUpperCase(), headline: "CTO · Fintech", industry: "tech", affinity: 80 + id,
+    matchReason: "Comparte Datos contigo", interests: ["Datos"], likes: [], goal: "Escalar IA" });
+  const api = await installMockApi(page, { connections: [peerConnection(7, PEER)], contacts: [contact(1, "Laura M."), contact(2, "Tomás G.")] });
+  await seedSession(page, { extra: { connections: [PEER], xpSynced: [`conn:${PEER}`] } });
+  await page.goto("/#quests");
+  await waitSync(api);
+  const item = quests(page).locator("#groupCard .gm2").first();
+  // La primera sugerencia es tu conexión, con «Invitar» y la opción de ver otra
+  await expect(item.locator(".gm-k")).toHaveText("Mejor conexión para esta misión");
+  await expect(item.locator('[data-gm="invite"]')).toContainText("Invitar a Diego");
+  const next = item.locator('[data-gm="next"]');
+  await expect(next).toHaveText("Otra sugerencia");
+  // La siguiente es un match con el que aún no conectas: se ofrece conectar, y se puede seguir pasando
+  await next.click();
+  await expect(item.locator(".gm-k")).toHaveText("Te sugerimos conectar con");
+  await expect(item.locator('[data-gm="connect"]')).toBeVisible();
+  await expect(item.locator(".gm-name")).not.toContainText("Diego");
+  await expect(item.locator('[data-gm="next"]')).toBeVisible();
+});

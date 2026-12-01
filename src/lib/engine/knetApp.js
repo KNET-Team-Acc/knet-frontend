@@ -1505,13 +1505,15 @@ export function bootKnetApp() {
   
   const groupState = () => (A.groupM ||= {});
   function gmCandidates(g) {
-    const d = IND[A.ind], mine = PERSONAS[A.ind].interests, pool = A.connections.length ? A.connections : d.matches.map(m => m[5]);
+    // Primero tus conexiones y después los matches con los que aún no conectas: con una sola conexión también hay
+    // «Otra sugerencia» (antes, con alguna conexión, los matches dejaban de contar y con una sola no había más)
+    const d = IND[A.ind], mine = PERSONAS[A.ind].interests, pool = uniq(A.connections.concat(d.matches.map(m => m[5])));
     return pool.map(n => { const m = matchOf(n), info = MATCH_INFO[n] || { int: [] }, name = nm(n);
       const shared = info.int.filter(t => g.tags.includes(t) || mine.includes(t));
       const fit = info.int.filter(t => g.tags.includes(t));
       return { n, name, initials: m ? m[0] : name.split(" ").map(w => w[0]).join("").slice(0, 2), role: m ? m[2] : (connInfo(n).role), aff: m ? m[3] : 70, shared, fit, conn: isConn(n),
         score: (m ? m[3] : 70) + fit.length * 9 + shared.length * 3, why: fit.length ? `Comparte el tema de la misión: ${fit.slice(0, 2).join(" y ")}` : shared.length ? `Tienen en común ${shared.slice(0, 2).join(" y ")}` : m ? m[4] : "Ya forma parte de tu red" }; })
-      .sort((a, b) => b.score - a.score);
+      .sort((a, b) => (b.conn - a.conn) || (b.score - a.score));
   }
   panel.addEventListener("click", (e) => {
     const b = e.target.closest("[data-gm]"); if (!b) return;
