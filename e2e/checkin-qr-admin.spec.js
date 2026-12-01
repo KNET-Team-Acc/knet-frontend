@@ -120,3 +120,29 @@ test("admin en inglés: la vista y los carteles salen traducidos", async ({ page
   expect(printed[0][0].text).toContain("KNET check-in");
   expect(printed[0][0].text).toContain("scan this code to record your attendance");
 });
+
+/* Regresión del diseño tras #107: con el tercer botón, el título de la tarjeta se quedaba sin ancho y se partía letra por letra */
+for (const [vp, width, height] of [["escritorio", 1280, 900], ["móvil", 390, 844]]) {
+  test(`lista del panel (${vp}): el título conserva su ancho y las acciones no se salen de la tarjeta`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openPanel(page);
+    await card(page).locator('[data-org="scope"][data-v="all"]').click();
+    for (const id of [EV.id, "and"]) {
+      const item = card(page).locator(`[data-org-ev="${id}"]`);
+      await expect(item).toBeVisible();
+      const box = await item.boundingBox(), title = await item.locator(".org-item-t").boundingBox();
+      expect(title.width).toBeGreaterThan(Math.min(240, box.width * 0.5)); // antes: ~10 px
+      expect(title.height).toBeLessThan(80); // a lo sumo un par de líneas, no una columna de letras
+      for (const b of await item.locator(".org-item-a .btn, .org-item-a .pill-btn").all()) {
+        const r = await b.boundingBox();
+        expect(r.x + r.width).toBeLessThanOrEqual(box.x + box.width + 1);
+      }
+    }
+    // Vista interna: el aviso del catálogo es compacto
+    await card(page).locator('[data-org-ev="and"] [data-org="qr"]').click();
+    const note = card(page).locator(".org-qr-none");
+    await expect(note).toBeVisible();
+    expect((await note.boundingBox()).height).toBeLessThan(width < 500 ? 140 : 80);
+    await expect(card(page).locator('.org-vtabs [aria-current="page"]')).toHaveAttribute("data-org", "qr");
+  });
+}
