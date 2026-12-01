@@ -524,6 +524,7 @@ Object.assign(I18N.en, CK_EN);
 /* Panel de eventos › «QR de check-in» de cada charla (org.qr.*, knet-frontend#107; token de knet-backend#44) */
 const ORG_QR_ES = {
   "org.qr": "QR de check-in",
+  "org.views": "Vistas del evento",
   "org.qr.lede": "Un QR firmado por charla. Es estático: imprímelo una vez y sirve durante todo el evento. Quien lo escanea desde «Check-in» en su Agenda registra su asistencia en esa charla.",
   "org.qr.draft": "El evento está en borrador: los QR ya funcionan, pero los asistentes no verán sus charlas hasta que lo publiques.",
   "org.qr.empty": "Este evento aún no tiene charlas: agrégalas en el paso «Charlas» para generar sus QR.",
@@ -537,6 +538,7 @@ const ORG_QR_ES = {
 };
 const ORG_QR_EN = {
   "org.qr": "Check-in QR",
+  "org.views": "Event views",
   "org.qr.lede": "One signed QR per talk. It’s static: print it once and it works for the whole event. Whoever scans it from “Check-in” in their Agenda records their attendance at that talk.",
   "org.qr.draft": "The event is a draft: the QRs already work, but attendees won’t see its talks until you publish it.",
   "org.qr.empty": "This event has no talks yet: add them in the “Talks” step to generate their QRs.",

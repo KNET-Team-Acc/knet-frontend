@@ -129,11 +129,13 @@ export function createOrganizer(ctx) {
   const statusChip = (s) => s === "published" ? `<span class="chip chip-emerald">${svg("check")}${t("org.published")}</span>` : `<span class="chip">${svg("pen")}${t("org.draft")}</span>`;
   const msgHTML = () => st.msg ? `<p data-live class="org-msg ${st.msg.type === "err" ? "is-err" : "is-ok"}" role="${st.msg.type === "err" ? "alert" : "status"}">${svg(st.msg.type === "err" ? "info" : "check")}<span>${esc(st.msg.text)}</span></p>` : "";
   const busyAttr = () => (st.busy ? "disabled aria-busy=\"true\"" : "");
+  // Etiqueta de botón: el guion no separa líneas («check‑in» se queda junto en pantallas estrechas)
+  const nb = (k) => t(k).replace(/-/g, "‑");
 
   function itemActions(e) {
     const views = `<button type="button" class="btn btn-ghost btn-sm" data-org="regs" data-v="${esc(e.id)}" ${busyAttr()}>${svg("users")}${t("org.regs")}</button>
               <button type="button" class="btn btn-ghost btn-sm" data-org="rates" data-v="${esc(e.id)}" ${busyAttr()}>${svg("star")}${t("org.rates")}</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-org="qr" data-v="${esc(e.id)}" ${busyAttr()}>${svg("qr")}${t("org.qr")}</button>`;
+              <button type="button" class="btn btn-ghost btn-sm" data-org="qr" data-v="${esc(e.id)}" ${busyAttr()}>${svg("qr")}${nb("org.qr")}</button>`;
     if (e.catalog) return `<span class="chip" title="${esc(t("org.catalogHint"))}">${svg("lock")}${t("org.catalog")}</span>${views}`;
     return `${statusChip(e.status)}<button type="button" class="btn btn-ghost btn-sm" data-org="edit" data-v="${esc(e.id)}" ${busyAttr()}>${svg("pen")}${t("org.edit")}</button>${views}
               <button type="button" class="pill-btn ${st.ask === "del:" + e.id ? "danger" : ""}" data-org="del" data-v="${esc(e.id)}" ${busyAttr()}>${st.ask === "del:" + e.id ? t("org.delSure") : t("org.del")}</button>`;
@@ -331,8 +333,9 @@ export function createOrganizer(ctx) {
   function viewHTML() {
     const v = st.view, e = v.ev;
     return `<article class="pcard" id="orgCard">
-      <header class="pcard-h"><div><span class="pcard-k">${t(VIEWS[v.k][1])}</span><h2 class="pcard-t">${esc(e.name || e.id)}</h2></div>
-        <div class="flex flex-wrap items-center gap-2">${Object.entries(VIEWS).map(([k, [ic, lbl]]) => `<button type="button" class="btn btn-ghost btn-sm ${k === v.k ? "is-saved" : ""}" data-org="${k}" data-v="${esc(e.id)}" ${k === v.k ? 'aria-current="page"' : ""}>${svg(ic)}${t(lbl)}</button>`).join("")}<button type="button" class="btn btn-ghost btn-sm" data-org="vback">${svg("chevl")}${t("org.back")}</button></div></header>
+      <header class="pcard-h org-vhead"><div class="min-w-0"><span class="pcard-k">${t(VIEWS[v.k][1])}</span><h2 class="pcard-t">${esc(e.name || e.id)}</h2></div>
+        <button type="button" class="btn btn-ghost btn-sm" data-org="vback">${svg("chevl")}${t("org.back")}</button></header>
+      <nav class="me-seg org-vtabs" aria-label="${esc(t("org.views"))}">${Object.entries(VIEWS).map(([k, [ic, lbl]]) => `<button type="button" class="me-seg-b" data-org="${k}" data-v="${esc(e.id)}" ${k === v.k ? 'aria-current="page"' : ""}>${svg(ic)}<span>${nb(lbl)}</span></button>`).join("")}</nav>
       ${msgHTML()}
       ${v.err ? `<p class="org-msg is-err" role="alert">${svg("info")}<span>${esc(v.err)}</span></p>` : v.k === "regs" ? regsHTML(v) : v.k === "qr" ? qrHTML(v) : ratesHTML(v)}
     </article>`;
@@ -348,9 +351,9 @@ export function createOrganizer(ctx) {
   function qrHTML(v) {
     const d = v.data;
     if (!d) return `<div class="dempty">${svg("clock")} ${t("org.loading")}</div>`;
-    if (d.catalog) return `<div class="me-empty org-qr-none">${svg("lock")}<span>${t("org.qr.catalog")}</span></div>`;
+    if (d.catalog) return `<p class="org-note org-qr-none" role="note">${svg("lock")}<span>${t("org.qr.catalog")}</span></p>`;
     const all = d.sessions || [];
-    if (!all.length) return `<div class="me-empty org-qr-none">${svg("mic")}<span>${t("org.qr.empty")}</span></div>`;
+    if (!all.length) return `<p class="org-note org-qr-none" role="note">${svg("mic")}<span>${t("org.qr.empty")}</span></p>`;
     return `<p class="text-mute text-[14px]" style="margin-top:-6px">${t("org.qr.lede")}</p>
       ${d.status !== "published" ? `<p class="org-msg is-warn" role="status">${svg("info")}<span>${t("org.qr.draft")}</span></p>` : ""}
       <div class="org-vsum"><span class="org-qr-count">${svg("mic")}${tn("org.countTalks", all.length)}</span>
@@ -360,7 +363,7 @@ export function createOrganizer(ctx) {
         <ul class="org-qr-grid">${g.sessions.map((x) => `<li class="org-qr-item" data-qr-code="${esc(x.sessionCode)}">
           <div class="org-qr-img">${qrSvg(x.token, { label: tf("org.qr.aria", x.title) })}</div>
           <div class="org-qr-info"><b class="org-qr-t">${esc(x.title)}</b><span class="text-mute text-[13px]">${esc(talkMeta(x))}</span><code class="org-qr-code">${esc(x.sessionCode)}</code>
-            <span class="flex flex-wrap gap-2"><button type="button" class="btn btn-ghost btn-sm" data-org="qrsvg" data-v="${esc(x.sessionCode)}" aria-label="${esc(tf("org.qr.svgAria", x.title))}">${svg("file")}${t("org.qr.svg")}</button><button type="button" class="btn btn-ghost btn-sm" data-org="qrprint" data-v="${esc(x.sessionCode)}" aria-label="${esc(tf("org.qr.printAria", x.title))}">${svg("file")}${t("org.qr.print")}</button></span></div>
+            <span class="org-qr-acts"><button type="button" class="btn btn-ghost btn-sm" data-org="qrsvg" data-v="${esc(x.sessionCode)}" aria-label="${esc(tf("org.qr.svgAria", x.title))}">${svg("file")}${t("org.qr.svg")}</button><button type="button" class="btn btn-ghost btn-sm" data-org="qrprint" data-v="${esc(x.sessionCode)}" aria-label="${esc(tf("org.qr.printAria", x.title))}">${svg("file")}${t("org.qr.print")}</button></span></div>
         </li>`).join("")}</ul></section>`).join("")}`;
   }
   const qrSessions = (code) => { const d = st.view && st.view.data, all = (d && d.sessions) || []; return code ? all.filter((x) => x.sessionCode === code) : byDay(all).flatMap((g) => g.sessions); };
