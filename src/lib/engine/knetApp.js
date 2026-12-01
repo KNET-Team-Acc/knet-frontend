@@ -2274,10 +2274,12 @@ export function bootKnetApp() {
         <ellipse class="pin-pulse" cx="${f1(x)}" cy="${f1(y)}" rx="9" ry="3.6"/>
         <g class="pin-body"><path d="M${f1(x)} ${f1(y)} c-5 -6.5 -8.5 -10 -8.5 -14.5 a8.5 8.5 0 1 1 17 0 c0 4.5 -3.5 8 -8.5 14.5z" fill="url(#pinGrad${on ? "On" : ""})" stroke="#0A0710" stroke-width="1.4"/><text x="${f1(x)}" y="${f1(y - 11.6)}" text-anchor="middle" class="pin-rank">${i + 1}</text></g>
         <g class="pin-pill"><rect x="${f1(x + 12)}" y="${f1(y - 29)}" width="${w}" height="17" rx="8.5"/><text x="${f1(x + 21)}" y="${f1(y - 17.5)}" class="pin-label">${txt}</text></g></g>`; }).join("");
-    return `<div class="stack">
+    // Cuenta admin, «Catálogo publicado» (knet-frontend#101): sin el bloque introductorio de afinidad, directo a los eventos
+    const intro = isAdminMode() ? "" : `
       <article class="pcard">
         <header class="pcard-h"><div><span class="pcard-k">Después del Summit · Colombia</span><h2 class="pcard-t">Próximos eventos afines a tu perfil</h2><div class="text-mute text-[14px]">Ordenados por afinidad con tus intereses: ${p.interests.join(", ")}.</div></div><span class="chip">${svg("info")}Fechas y sedes de referencia para la demo</span></header>
-      </article>
+      </article>`;
+    return `<div class="stack">${intro}
       <div class="ev-grid">
         <article class="pcard map-card">
           <svg class="co-map" viewBox="0 0 300 384" role="group" aria-label="Mapa de Colombia con ${list.length} eventos${meCity ? " y tu ciudad, " + meCity[0] : ""}">
