@@ -7,19 +7,33 @@
   .ft-brand { grid-column: 1 / -1; grid-template-columns: auto 1fr; align-items: center; column-gap: 16px; }
   .ft-brand .ft-logo { grid-row: span 3; margin: 0; }
 }
+/* #75 · Ojo: main.jsx importa overrides/ ANTES que main/, así que a igual especificidad gana
+   main/07-landing-motion.css. Por eso estas reglas van con el prefijo .ft-grid / footer. */
 @media (max-width: 760px) {
   .ft-grid { grid-template-columns: 1fr 1fr !important; gap: 26px 18px !important; margin-top: 32px !important; padding-top: 28px !important; text-align: left; }
-  .ft-brand { grid-column: 1 / -1; justify-items: center; text-align: center; padding-bottom: 6px; }
-  .ft-brand p { margin-inline: auto; }
-  .ft-word { font-size: 34px; }
-  .ft-col { min-width: 0; }
-  .ft-col a { font-size: 13.5px; overflow-wrap: anywhere; }
-  .ft-col.legal-links { grid-row: span 2; }
-  .ft-col:last-child { grid-column: 1 / -1; padding-top: 14px; border-top: 1px solid var(--line); }
-  .ft-col:last-child .ft-legal .legal-id { text-align: left; }
-  .footbar { flex-direction: column; align-items: center; text-align: center; gap: 4px; }
+  .ft-grid .ft-brand { grid-column: 1 / -1; justify-items: center; text-align: center; padding-bottom: 6px; }
+  .ft-grid .ft-brand p { margin-inline: auto; }
+  .ft-grid .ft-word { font-size: 34px; }
+  /* Enlaces con área táctil de ~34 px; menos hueco entre ellos para compensar */
+  .ft-grid .ft-col { min-width: 0; gap: 2px; }
+  .ft-grid .ft-col h4 { margin-bottom: 4px; }
+  .ft-grid .ft-col > a { font-size: 13.5px; line-height: 1.45; padding-block: 7px; overflow-wrap: anywhere; }
+  .ft-grid .ft-legal summary { padding-block: 7px; }
+  /* Contacto a todo el ancho; desde 410 px, sus enlaces se alinean con las columnas de arriba */
+  .ft-grid .ft-col:last-child { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); column-gap: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .ft-grid .ft-col:last-child > h4, .ft-grid .ft-col:last-child > .ft-legal { grid-column: 1 / -1; }
+  .ft-grid .ft-col:last-child .ft-legal .legal-id { text-align: left; max-width: none; margin-inline: 0; }
+  footer .footbar { flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px; }
 }
-@media (max-width: 360px) { .ft-grid { grid-template-columns: 1fr !important; } .ft-col.legal-links { grid-row: auto; } }
+@media (min-width: 410px) and (max-width: 639px) {
+  .ft-grid .ft-col:last-child { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* De 640 a 760 px, Producto, Legal y Contacto en tres columnas bajo la marca */
+@media (min-width: 640px) and (max-width: 760px) {
+  .ft-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .ft-grid .ft-col:last-child { grid-column: auto; padding-top: 0; border-top: 0; }
+}
+@media (max-width: 359px) { .ft-grid { grid-template-columns: 1fr !important; } }
 
 /* Perfil de ejemplo (Laura Méndez) */
 .lm-card { position: relative; overflow: hidden; padding-top: 46px !important; }
