@@ -15,6 +15,9 @@ export const LEGAL_VERSION = LEGAL.version;
 export const MOCK_API = "http://api.knet.test";
 export const USER_ID = "11111111-2222-4333-8444-555555555555";
 
+/** QR firmado de check-in de una charla del panel, como el de knet-backend#44 (aquí la «firma» es determinista) */
+export const mockCheckinToken = (code) => `knetc1.${code}.${Buffer.from(`mock-sig:${code}`).toString("base64url").padEnd(43, "A").slice(0, 43)}`;
+
 const MISSION_XP = { default: 50 };
 
 export function seedUser(over = {}) {
@@ -48,6 +51,7 @@ export async function installMockApi(page, opts = {}) {
     mail: [],                  // { kind: "forgot" | "reset" | "verify", value }
     missions: new Map(),     // code → xp
     checkins: new Set(),
+    checkinErrors: [], // códigos de error 400 de POST /api/me/checkins (knet-backend#44)
     registrations: new Set(opts.registrations || ["and"]),
     connections: opts.connections || [],
     connXp: 0,               // veces que el servidor sumó los +100 XP de una conexión
@@ -102,7 +106,7 @@ export async function installMockApi(page, opts = {}) {
         capacity: b.capacity ?? null, regs: [], surveys: [] });
       return [201, { event: adminView(state.admin.get(id)) }];
     }
-    const m = /^\/api\/admin\/events\/([a-z0-9]+)(?:\/([a-z]+))?(?:\/([a-z0-9-]+))?$/.exec(path);
+    const m = /^\/api\/admin\/events\/([a-z0-9]+)(?:\/([a-z-]+))?(?:\/([a-z0-9-]+))?$/.exec(path);
     const e = m && state.admin.get(m[1]);
     if (!e) return [404, { error: "not_found", message: "No existe el evento" }];
     if (ownerOf(e).id !== USER_ID && state.user.accountRole !== "admin") return [403, { error: "not_owner", message: "Solo puedes editar los eventos que creaste" }];
@@ -124,6 +128,10 @@ export async function installMockApi(page, opts = {}) {
       e.status = "published"; return [200, { event: adminView(e) }];
     }
     if (sub === "unpublish") { e.status = "draft"; return [200, { event: adminView(e) }]; }
+    // QR de check-in de cada charla para imprimir (knet-backend#44)
+    if (sub === "checkin-codes" && method === "GET") {
+      return [200, { eventId: e.id, eventName: e.name, status: e.status, sessions: e.sessions.map((x) => ({ ...x, sessionCode: x.code, token: mockCheckinToken(x.code) })) }];
+    }
     if (sub === "registrations" && method === "GET") {
       const limit = Number(query.get("limit") || 50), offset = Number(query.get("offset") || 0), total = e.regs.length;
       // Como el backend: el correo solo para el admin
@@ -287,9 +295,21 @@ export async function installMockApi(page, opts = {}) {
     }
     if (path === "/api/me/checkins" && method === "GET") return json(200, { checkins: [...state.checkins].map((c) => ({ sessionCode: c })) });
     if (path === "/api/me/checkins" && method === "POST") {
-      if (state.checkins.has(body.sessionCode)) return json(409, { error: "conflict" });
-      state.checkins.add(body.sessionCode); state.user.xp += 40; state.lastCheckinMethod = body.method;
-      return json(201, { checkin: { sessionCode: body.sessionCode }, xpAwarded: 40, xp: state.user.xp });
+      // Como knet-backend#44: las charlas de eventos del panel exigen el QR firmado; el catálogo, solo el código
+      const bad = (error, message) => { state.checkinErrors.push(error); return json(400, { error, message }); };
+      let code = body.sessionCode;
+      if (body.token) {
+        const t = /^knetc1\.([a-z0-9]{1,24}:\d{1,2}:\d{1,2})\.([\w-]{43})$/.exec(body.token);
+        if (!t || body.token !== mockCheckinToken(t[1])) return bad("invalid_checkin", "El código de check-in no es válido");
+        if (code && code !== t[1]) return code.split(":")[0] === t[1].split(":")[0] ? bad("wrong_session", "Este QR es de otra charla del evento") : bad("wrong_event", "Este QR es de otro evento");
+        code = t[1];
+      }
+      const hosted = state.admin.has(String(code).split(":")[0]);
+      if (hosted && !body.token) return bad("checkin_token_required", "Escanea el QR oficial de la sala");
+      if (!hosted && body.token) return bad("invalid_checkin", "Los eventos del catálogo no tienen QR oficial de check-in");
+      if (state.checkins.has(code)) return json(409, { error: "conflict" });
+      state.checkins.add(code); state.user.xp += 40; state.lastCheckinMethod = body.method; state.lastCheckinToken = body.token || null;
+      return json(201, { checkin: { sessionCode: code }, xpAwarded: 40, xp: state.user.xp });
     }
     // Contactos del catálogo (matches): solo si la prueba los da; si no, 404 como un backend sin contactos
     if (path === "/api/contacts" && opts.contacts) return json(200, { contacts: opts.contacts });

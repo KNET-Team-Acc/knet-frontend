@@ -498,6 +498,12 @@ const CK_ES = {
   "ck.conn": "Ese es el QR de conexión de un asistente, no el de la sesión.", "ck.foreign": "Ese QR no es de una sesión de KNET.",
   "ck.cancelBtn": "Cancelar", "ck.cancel": "Check-in cancelado",
   "ck.noXp": "No se sumó XP: el check-in solo cuenta al escanear el código de la sesión.",
+  // QR firmado de los eventos del panel (knet-backend#44): validación y errores del servidor
+  "ck.detected": "QR detectado", "ck.validating": "Validando el QR de la sesión…", "ck.rejected": "No se registró el check-in",
+  "ck.err.checkin_token_required": "Esta charla necesita el QR oficial firmado: escanea el cartel de la sala.",
+  "ck.err.invalid_checkin": "Ese QR de check-in no es válido: escanea el cartel oficial de la sala.",
+  "ck.err.wrong_session": "Ese QR es de otra charla de este evento: escanea el de la sala de tu sesión.",
+  "ck.err.wrong_event": "Ese QR es de otro evento: escanea el cartel de la sala de tu sesión.",
 };
 const CK_EN = {
   "ck.chip": "Session check-in", "ck.title": "Scan the session QR",
@@ -506,6 +512,11 @@ const CK_EN = {
   "ck.conn": "That’s an attendee’s connection QR, not the session’s.", "ck.foreign": "That QR isn’t from a KNET session.",
   "ck.cancelBtn": "Cancel", "ck.cancel": "Check-in canceled",
   "ck.noXp": "No XP was added: check-in only counts when you scan the session’s code.",
+  "ck.detected": "QR detected", "ck.validating": "Validating the session QR…", "ck.rejected": "Check-in wasn’t recorded",
+  "ck.err.checkin_token_required": "This talk needs its official signed QR: scan the sign at the room.",
+  "ck.err.invalid_checkin": "That check-in QR isn’t valid: scan the official sign at the room.",
+  "ck.err.wrong_session": "That QR belongs to another talk at this event: scan the one at your session’s room.",
+  "ck.err.wrong_event": "That QR belongs to another event: scan the sign at your session’s room.",
 };
 Object.assign(I18N.es, CK_ES);
 Object.assign(I18N.en, CK_EN);

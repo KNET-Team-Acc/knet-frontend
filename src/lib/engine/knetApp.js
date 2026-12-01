@@ -31,7 +31,7 @@ import { queueOp as queueOpIn, flushQueue, moveXp as moveXpIn, adoptServerAction
 import { api, ApiError, isOffline, API_URL, getUserId, setUserId, apiEnabled, hasSession, sessionUserId, sessionEmail, clearSession, accountAvailable, onApiEvent, streamUrl, qrTokenExpiry } from "@/services/api.js";
 import qrcode from "qrcode-generator";
 import { createOrganizer } from "@/lib/engine/organizer.js";
-import { checkinCode, matchCheckin } from "@/lib/engine/checkin-code.js";
+import { CHECKIN_REJECTS, matchCheckin, readCheckin } from "@/lib/engine/checkin-code.js";
 
 /**
  * Arranca KNET sobre el DOM renderizado por React. Llamar una sola vez.
@@ -689,10 +689,12 @@ export function bootKnetApp() {
     try { const r = await api.completeMission(code); moveXp("mission:" + code, missionXp(code), r.xp); return "ok"; }
     catch (e) { if (e instanceof ApiError && e.status === 409) { moveXp("mission:" + code, missionXp(code), null); return "resync"; } throw e; }
   }
-  async function sendCheckin(code, method = "qr") {
-    try { const r = await api.checkin(code, method); moveXp("checkin:" + code, CHECKIN_XP, r.xp); return "ok"; }
+  async function sendCheckin(code, method = "qr", token = null) {
+    try { const r = await api.checkin(code, method, token); moveXp("checkin:" + code, CHECKIN_XP, r.xp); return "ok"; }
     catch (e) {
       if (e instanceof ApiError && e.status === 409) { moveXp("checkin:" + code, CHECKIN_XP, null); return "resync"; }
+      // El servidor no acepta ese QR para la charla (knet-backend#44): se deshace la asistencia y su XP local
+      if (e instanceof ApiError && CHECKIN_REJECTS.includes(e.code)) { rejectCheckin(code, e.code); return "ok"; }
       if (e instanceof ApiError && e.status === 403) { apiLog(`el check-in ${code} queda local: el servidor no tiene tu inscripción a ese evento`, e); return "ok"; }
       throw e;
     }
@@ -885,7 +887,7 @@ export function bootKnetApp() {
   const SEND = {
     mission: (op) => sendMission(op.id),
     reg: (op) => sendRegistration(op.id, op.on),
-    checkin: (op) => sendCheckin(op.id, op.method),
+    checkin: (op) => sendCheckin(op.id, op.method, op.token || null),
     conn: (op) => sendConnection(op),
     dossier: (op) => sendDossier(op.id, op.body),
     coffee: (op) => sendCoffee(op),
@@ -965,7 +967,7 @@ export function bootKnetApp() {
     for (const id of A.events) if (!srv.has(id)) queueOp({ t: "reg", id, on: true });
     for (const id of srv) if (!A.events.includes(id)) queueOp({ t: "reg", id, on: false });
     for (const code of A.done) if (!synced("mission:" + code)) queueOp({ t: "mission", id: code });
-    for (const code of A.attended) if (!synced("checkin:" + code)) queueOp({ t: "checkin", id: code });
+    for (const code of A.attended) if (!synced("checkin:" + code)) queueOp({ t: "checkin", id: code, ...(A.ckTok && A.ckTok[code] ? { token: A.ckTok[code] } : {}) });
     Object.entries(A.requests || {}).forEach(([n, r]) => { if (r.status === "pending" && !A.connections.includes(n)) queueOp({ t: "conn", id: n, state: "pending", source: "request", ...(r.real && r.userId ? { peerUserId: r.userId } : {}) }); });
     for (const n of A.connections) if (!synced("conn:" + n)) queueOp({ t: "conn", id: n, state: "accepted", source: qrPerson(n) ? "qr" : "request" });
     if (A.dossierAt) { const body = dossierPayload(); for (const id of myEvIds()) queueOp({ t: "dossier", id, body }); }
@@ -3784,7 +3786,8 @@ export function bootKnetApp() {
     });
   }
   /* ---- Check-in por escaneo (knet-frontend#69): «Check-in» abre la cámara y solo registra la asistencia (y suma la XP,
-     una vez) si el QR es el de ESA sesión (checkinCode: «knet:checkin:<evento:día:slot>» o URL con #checkin=). ---- */
+     una vez) si el QR es el de ESA sesión (matchCheckin: en eventos del panel, el QR firmado «knetc1.<evento:día:slot>.<firma>»
+     de knet-backend#44; en el catálogo, «knet:checkin:<código>» o URL con #checkin=). ---- */
   function checkinScan(sid) {
     const s = sessionById(sid); if (!s || A.attended.includes(s.id) || isEnded("ev:" + s.ev)) return;
     stopCam(); stopNfc(); const run = ++scanRun; scanCur = null; ck = { sid: s.id, done: false };
@@ -3793,29 +3796,73 @@ export function bootKnetApp() {
       ${camBox(esc(t("ck.hint").replace("{0}", s.room)), `<div class="av-foot"><button type="button" class="btn btn-ghost btn-sm" data-close>${esc(t("ck.cancelBtn"))}</button></div>`)}`;
     if ($("#m-qrscan").hidden) openModal("qrscan");
     camRun(run, (txt) => {
-      const r = matchCheckin(txt, s.id);
-      if (r.ok) { stopCam(); checkinOk(s, "qr"); return true; }
+      const r = matchCheckin(txt, s.id, { hosted: isHosted(s) });
+      if (r.ok) { stopCam(); checkinOk(s, "qr", r.token); return true; }
       qsMsg(checkinMiss(r, s));
       return false;
     });
   }
+  const isHosted = (s) => !!(evById(s.ev) && evById(s.ev).hosted);
   /* Mensaje cuando el código leído (QR o NFC) no es el de la sesión */
   function checkinMiss(r, s) {
     if (r.reason === "other") { const o = sessionById(r.code); return o ? t("ck.other").replace("{0}", o.ttl).replace("{1}", s.room) : t("ck.otherUnknown").replace("{0}", s.room); }
+    if (r.reason === "event") return t("ck.err.wrong_event");
+    if (r.reason === "unsigned") return t("ck.err.checkin_token_required");
+    if (r.reason === "catalog") return t("ck.err.invalid_checkin");
     return t(r.reason === "conn" ? "ck.conn" : "ck.foreign");
   }
-  /* Código validado: asistencia + XP una sola vez (la API también la otorga una vez: 409 si ya existía) */
-  function checkinOk(s, method) {
+  const ckMsg = (s, method) => `${method === "nfc" ? "Check-in NFC" : "Check-in"} · ${s.ttl} (${evById(s.ev).city}, Día ${s.day + 1})`;
+  /* Código validado en el cliente: asistencia + XP una sola vez (la API también la otorga una vez: 409 si ya existía).
+     Con el QR firmado de un evento del panel (token) y cuenta en línea, el servidor lo valida ANTES de sumar la XP;
+     sin conexión se suma en local, el token viaja en la cola y, si luego el servidor lo rechaza, se deshace. */
+  function checkinOk(s, method, token = null) {
+    if (A.attended.includes(s.id)) { if (ck) ck.done = true; if (!$("#m-qrscan").hidden) closeModal($("#m-qrscan")); ck = null; return; }
+    if (token && A.connected && accountReady() && A.apiLinked) { checkinServer(s, method, token); return; }
     if (ck) ck.done = true;
     if (!$("#m-qrscan").hidden) closeModal($("#m-qrscan"));
     ck = null;
+    checkinLocal(s, method, token);
+    apiRun({ t: "checkin", id: s.id, method, ...(token ? { token } : {}) });
+  }
+  function checkinLocal(s, method, token) {
     if (A.attended.includes(s.id)) return;
-    award(() => A.attended.push(s.id), CHECKIN_XP, `${method === "nfc" ? "Check-in NFC" : "Check-in"} · ${s.ttl} (${evById(s.ev).city}, Día ${s.day + 1})`, method);
-    apiRun({ t: "checkin", id: s.id, method });
+    if (token) (A.ckTok ||= {})[s.id] = token; // por si hay que reenviarlo (linkLocalToApi)
+    award(() => A.attended.push(s.id), CHECKIN_XP, ckMsg(s, method), method);
+  }
+  async function checkinServer(s, method, token) {
+    const c = ck; if (c) c.busy = true;
+    $("#qsBody").innerHTML = `${qsHead(`<span class="chip chip-accent"><span class="pend-dot"></span>${esc(t("ck.detected"))}</span>`, esc(t("ck.validating")))}<p class="text-mute">${esc(s.ttl)}</p>`;
+    const finish = () => { if (c) { c.busy = false; c.done = true; } if (ck === c && !$("#m-qrscan").hidden) closeModal($("#m-qrscan")); if (ck === c) ck = null; };
+    try {
+      const r = await api.checkin(s.id, method, token);
+      finish(); checkinLocal(s, method, token); moveXp("checkin:" + s.id, CHECKIN_XP, r.xp); save(); refresh();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) { finish(); checkinLocal(s, method, token); moveXp("checkin:" + s.id, CHECKIN_XP, null); save(); syncFromApi(); return; }
+      if (e instanceof ApiError && CHECKIN_REJECTS.includes(e.code)) {
+        if (c) c.busy = false;
+        if (ck === c && !$("#m-qrscan").hidden) scanProblem(t("ck.rejected"), t("ck.err." + e.code));
+        else toast(`<b>${esc(t("ck.rejected"))}</b><div class="text-[13px] text-mute">${esc(t("ck.err." + e.code))} ${esc(t("ck.noXp"))}</div>`, "info");
+        return;
+      }
+      // Sin red: se suma en local y se encola con el token. Otro error (p. ej. 403 sin inscripción): queda local, como sendCheckin
+      finish(); checkinLocal(s, method, token);
+      if (isOffline(e)) queueOp({ t: "checkin", id: s.id, method, token }); else apiLog(`el servidor rechazó el check-in ${s.id}`, e);
+    }
+  }
+  /* El servidor rechazó un check-in que se sumó sin conexión: se quita la asistencia y su XP local, y se avisa */
+  function rejectCheckin(code, err) {
+    if (A.ckTok) delete A.ckTok[code];
+    if (synced("checkin:" + code) || !A.attended.includes(code)) return;
+    A.attended = A.attended.filter(x => x !== code);
+    A.xp -= CHECKIN_XP; A.xpLocal = Math.max(0, (A.xpLocal || 0) - CHECKIN_XP);
+    const s = sessionById(code), sub = `${t("ck.err." + err)} ${t("ck.noXp")}`;
+    notify("xp", `${t("ck.rejected")}${s ? " · " + s.ttl : ""}`, sub);
+    toast(`<b>${esc(t("ck.rejected"))}</b><div class="text-[13px] text-mute">${esc(sub)}</div>`, "info");
+    save(); refresh();
   }
   /* El modal de escaneo se cerró: si había un check-in sin validar, se avisa de que no sumó XP */
   function checkinClosed() {
-    const c = ck; ck = null; if (!c || c.done) return;
+    const c = ck; ck = null; if (!c || c.done || c.busy) return; // busy: el servidor está validando; su resultado llega como aviso
     ++scanRun; stopCam(); stopNfc();
     toast(`<b>${esc(t("ck.cancel"))}</b><div class="text-[13px] text-mute">${esc(t("ck.noXp"))}</div>`, "info");
   }
@@ -3943,12 +3990,12 @@ export function bootKnetApp() {
   const nfcOk = () => "NDEFReader" in window;
   let nfcCtl = null, nfcWatch = 0;
   function stopNfc() { clearInterval(nfcWatch); if (nfcCtl) { nfcCtl.abort(); nfcCtl = null; } }
-  function nfcSessionCode(message) {
+  /* Texto del primer registro del tag que sea un código de check-in (con o sin firma), o null */
+  function nfcCheckinText(message) {
     for (const r of (message && message.records) || []) {
       let t = "";
       try { if (r.data) t = new TextDecoder(r.encoding || "utf-8").decode(r.data); } catch (e) { t = ""; }
-      const code = checkinCode(t);
-      if (code) return code;
+      if (readCheckin(t)) return t;
     }
     return null;
   }
@@ -3966,10 +4013,12 @@ export function bootKnetApp() {
       const reader = new window.NDEFReader();
       reader.onreading = (ev) => {
         if (run !== scanRun || ctl.signal.aborted) return;
-        const code = nfcSessionCode(ev.message);
-        if (!code) { qsMsg("Este tag no es de una sesión de KNET."); return; }
-        if (code !== s.id) { const o = sessionById(code); qsMsg(o ? `Este tag es de «${o.ttl}». Acércate al de ${s.room}.` : "Este tag es de otra sesión."); return; }
-        stopNfc(); checkinOk(s, "nfc");
+        const txt = nfcCheckinText(ev.message);
+        if (!txt) { qsMsg("Este tag no es de una sesión de KNET."); return; }
+        const r = matchCheckin(txt, s.id, { hosted: isHosted(s) });
+        if (r.reason === "other") { const o = sessionById(r.code); qsMsg(o ? `Este tag es de «${o.ttl}». Acércate al de ${s.room}.` : "Este tag es de otra sesión."); return; }
+        if (!r.ok) { qsMsg(checkinMiss(r, s)); return; }
+        stopNfc(); checkinOk(s, "nfc", r.token);
       };
       reader.onreadingerror = () => { if (run === scanRun) qsMsg("No pudimos leer el tag. Vuelve a acercar el teléfono."); };
       await reader.scan({ signal: ctl.signal });
