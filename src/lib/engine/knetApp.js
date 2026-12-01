@@ -36,6 +36,7 @@ import { PHOTO_SIDE, PHOTO_MAX, PHOTO_ACCEPT, PHOTO_DATA, photoFileError, square
 import { personAffinity, missionAffinity, rankDistinct, groupProgress, overlap } from "@/lib/engine/affinity.js";
 import { simAff, simRank } from "@/lib/landing/simulator.js";
 import { buildHistory, chatKey, clearChat, clearedBefore, visibleChat } from "@/lib/engine/concierge-core.js";
+import { evaluate, goalOf, goTarget } from "@/lib/engine/missions-core.js";
 
 const CHAT_MAX = 80; // mensajes del Concierge que se guardan en A.chat (todas las conversaciones por evento)
 
@@ -445,12 +446,16 @@ export function bootKnetApp() {
   const lvlName = (x = A.xp) => LEVELS[Math.min(lvl(x) - 1, LEVELS.length - 1)];
   const lvlMax = () => lvl() >= LEVELS.length;
   const first = (n) => n.split(" ")[0];
-  const missionPool = () => IND[A.ind].missions.map((m, i) => ({ id: A.ind + "-m" + i, icon: m[0], title: m[1], sub: m[2], xp: m[3] }))
-    .concat(COMMON_M.map((m, i) => ({ id: "c" + i, icon: m[0], title: m[1], sub: m[2], xp: m[3] })))
-    .concat(eventMissions());
-  /* Misiones de los eventos creados en KNET (hosted) en los que estoy inscrito: tienen su propio bloque en Misiones */
-  const eventMissions = () => EVENTS.filter(e => e.hosted && A.events.includes(e.id)).flatMap(e => (e.missions || []).map(m => ({ id: m.code, icon: m.icon, title: m.title, sub: m.sub ? `${m.sub} · ${e.name}` : e.name, xp: m.xp, ev: e.id })));
-  const activeMissions = () => missionPool().filter(m => !m.ev && !A.done.includes(m.id)).slice(0, 3);
+  /* Misiones verificables (knet-frontend#71): cada una tiene un objetivo (goal, missions-core.js) que se cumple con una
+     acción real de la app; código estable (m.code), no el índice */
+  const catMission = (m) => ({ id: m.code, icon: m.icon, title: m.title, sub: m.sub, xp: m.xp, goal: m.goal });
+  const missionPool = () => IND[A.ind].missions.map(catMission).concat(COMMON_M.map(catMission)).concat(eventMissions());
+  /* Misiones de los eventos creados en KNET (hosted) en los que estoy inscrito: tienen su propio bloque en Misiones.
+     Su objetivo sale del tipo que eligió el organizador (presencial, networking, contenido, quiz), limitado a ese evento. */
+  const eventMissions = () => EVENTS.filter(e => e.hosted && A.events.includes(e.id)).flatMap(e => (e.missions || []).map(m => ({ id: m.code, icon: m.icon, title: m.title, sub: m.sub ? `${m.sub} · ${e.name}` : e.name, xp: m.xp, ev: e.id,
+    goal: goalOf({ kind: "event", eventId: e.id, tags: [m.type] }) })));
+  // Todas las pendientes: ya no se completan con un clic, así que se ve el avance de cada una (knet-frontend#71)
+  const activeMissions = () => missionPool().filter(m => !m.ev && !A.done.includes(m.id));
 
   /* ---- Backend (API): sincronización progresiva con fallback silencioso a lo local ----
      - XP híbrida: A.xp = XP del servidor + A.xpLocal (XP de flujos que la API aún no conoce:
@@ -643,9 +648,10 @@ export function bootKnetApp() {
         tags: (Array.isArray(x.tags) && x.tags.length ? x.tags : x.tag ? [x.tag] : []).map(y => apiTxt(y, 60)).filter(Boolean).slice(0, 6) })) : [];
   }
   function apiMissions(a) {
-    const API_MICONS = ["pin", "handshake", "file", "quiz"];
+    const API_MICONS = ["pin", "handshake", "file", "quiz"], API_MTYPES = ["presencial", "networking", "contenido", "quiz"];
     return Array.isArray(a) ? a.filter(m => m && typeof m.code === "string" && /^[a-z0-9-]{1,40}$/.test(m.code) && Number.isInteger(m.xp) && m.xp > 0 && m.xp <= 500).slice(0, 30)
-      .map(m => ({ code: m.code, icon: API_MICONS.includes(m.icon) ? m.icon : "target", title: apiTxt(m.title, 120) || "Misión", sub: apiTxt(m.subtitle, 200), xp: m.xp })) : [];
+      .map(m => ({ code: m.code, icon: API_MICONS.includes(m.icon) ? m.icon : "target", title: apiTxt(m.title, 120) || "Misión", sub: apiTxt(m.subtitle, 200), xp: m.xp,
+        type: API_MTYPES.find(x => x === (Array.isArray(m.tags) ? m.tags[0] : null) || x === m.type) || null })) : [];
   }
   const apiEventCache = (ev) => ({ id: ev.id, city: ev.city, name: ev.name, venue: ev.venue, date: ev.date, lat: ev.lat, lon: ev.lon, tags: ev.tags, ind: ev.ind, desc: ev.desc,
     org: ev.org, url: ev.url, days: ev.days, info: EV_INFO[ev.id], venue3d: VENUES[ev.id] || null,
@@ -706,7 +712,12 @@ export function bootKnetApp() {
   const missionXp = (code) => { const m = missionPool().find(x => x.id === code); return m ? m.xp : 0; };
   async function sendMission(code) {
     try { const r = await api.completeMission(code); moveXp("mission:" + code, missionXp(code), r.xp); return "ok"; }
-    catch (e) { if (e instanceof ApiError && e.status === 409) { moveXp("mission:" + code, missionXp(code), null); return "resync"; } throw e; }
+    catch (e) {
+      if (e instanceof ApiError && e.status === 409) { moveXp("mission:" + code, missionXp(code), null); return "resync"; }
+      // El servidor no ve la evidencia (knet-frontend#71): se deshace la misión y su XP local
+      if (e instanceof ApiError && e.code === "mission_unmet") { rejectMission(code); return "ok"; }
+      throw e;
+    }
   }
   async function sendCheckin(code, method = "qr", token = null) {
     try { const r = await api.checkin(code, method, token); moveXp("checkin:" + code, CHECKIN_XP, r.xp); return "ok"; }
@@ -913,6 +924,7 @@ export function bootKnetApp() {
     dm: (op) => sendDmOp(op),
     photo: (op) => sendPhoto(op),
     survey: (op) => sendSurvey(op),
+    question: (op) => sendQuestion(op),
     // Persistencia del panel en el servidor (knet-backend#19); un backend sin estos endpoints (404) deja todo en local
     notifs: () => sendNotifs(),
     notifread: () => optionalOp(api.readNotifications()),
@@ -985,7 +997,6 @@ export function bootKnetApp() {
     const me = await api.getMe(), srv = new Set(me.registrations || []);
     for (const id of A.events) if (!srv.has(id)) queueOp({ t: "reg", id, on: true });
     for (const id of srv) if (!A.events.includes(id)) queueOp({ t: "reg", id, on: false });
-    for (const code of A.done) if (!synced("mission:" + code)) queueOp({ t: "mission", id: code });
     for (const code of A.attended) if (!synced("checkin:" + code)) queueOp({ t: "checkin", id: code, ...(A.ckTok && A.ckTok[code] ? { token: A.ckTok[code] } : {}) });
     Object.entries(A.requests || {}).forEach(([n, r]) => { if (r.status === "pending" && !A.connections.includes(n)) queueOp({ t: "conn", id: n, state: "pending", source: "request", ...(r.real && r.userId ? { peerUserId: r.userId } : {}) }); });
     for (const n of A.connections) if (!synced("conn:" + n)) queueOp({ t: "conn", id: n, state: "accepted", source: qrPerson(n) ? "qr" : "request" });
@@ -996,6 +1007,9 @@ export function bootKnetApp() {
     if ((A.notifs || []).some(n => !n.sv)) queueOp({ t: "notifs", id: "all" }); // centro de notificaciones
     (A.frames || []).forEach(id => queueOp({ t: "reward", id: "frame:" + id, kind: "frame", rid: id })); // recompensas del avatar
     (A.items || []).forEach(id => queueOp({ t: "reward", id: "item:" + id, kind: "item", rid: id }));
+    Object.entries(A.questions || {}).forEach(([ses, list]) => list.filter(q => !q.sv).forEach(q => queueOp({ t: "question", id: ses + "|" + q.at, ses, at: q.at })));
+    // Misiones al final: el servidor las verifica con la evidencia que se acaba de encolar (check-ins, preguntas…)
+    for (const code of A.done) if (!synced("mission:" + code)) queueOp({ t: "mission", id: code });
     await importChat(); // historial del Concierge
     await flushOutbox();
     A.apiLinked = true; save();
@@ -1016,13 +1030,15 @@ export function bootKnetApp() {
           // (sin backend o sin esos endpoints, el panel sigue con lo local)
           const soft = (p, what) => p.catch(e => { apiLog(`sin ${what} en el servidor`, e); return null; });
           await flushChatClears(); // «Nueva conversación» que no llegó al servidor
-          const [me, ms, ck, cn, ds, cf, ct, nt, rw, cc] = await Promise.all([api.getMe(), api.listMissions(), api.listCheckins(), api.listConnections(), api.listDossiers(), optional(api.listCoffees(), "cafés"), optional(api.listContacts(A.ind), "contactos"),
-            soft(api.notifications(), "notificaciones"), soft(api.rewards(), "recompensas"), soft(api.concierge(CHAT_MAX), "historial del Concierge")]);
+          const [me, ms, ck, cn, ds, cf, ct, nt, rw, cc, qs] = await Promise.all([api.getMe(), api.listMissions(), api.listCheckins(), api.listConnections(), api.listDossiers(), optional(api.listCoffees(), "cafés"), optional(api.listContacts(A.ind), "contactos"),
+            soft(api.notifications(), "notificaciones"), soft(api.rewards(), "recompensas"), soft(api.concierge(CHAT_MAX), "historial del Concierge"), soft(api.listQuestions(), "preguntas")]);
+          if (qs) mergeQuestions(qs.questions); // preguntas en sesiones (knet-frontend#71)
           applyServerUser(me.user); applyProfile();
           if (avatarPush) { avatarPush = false; const body = profileToApi(["avatar"]); if (body) api.updateMe(body).catch((e) => apiLog("no se pudo subir el avatar", e)); }
           const regs = uniq((me.registrations || []).map(id => EV_ALIAS[id] || id).filter(id => EVENTS.some(e => e.id === id)));
           A.events = uniq(regs.concat(A.regLocal || []));
           // Misiones y check-ins: unión de lo local y lo del servidor, sin contar dos veces la XP
+          srvProgress = new Map((ms.missions || []).filter(m => m.progress).map(m => [m.code, m.progress]));
           (ms.missions || []).filter(m => m.completed).forEach(m => {
             adoptServerAction("mission:" + m.code, m.xp, A.done.includes(m.code)); if (!A.done.includes(m.code)) A.done.push(m.code); });
           (ck.checkins || []).forEach(c => {
@@ -1066,11 +1082,15 @@ export function bootKnetApp() {
         if (!$("#m-dm").hidden && dmFor && !dmBusy) renderDm();
         if (A.connected) seedInbound(); // los matches llegan con el sync: ya se puede elegir quién te escribe
         startStream();
+        checkMissions(); // evidencia que llegó del servidor (otro dispositivo, café aceptado por la otra persona…)
       } catch (e) { apiLog(isOffline(e) ? "sin backend; se usan los datos locales" : "no se pudo sincronizar", e); }
       finally { apiSyncing = null; if (apiSyncAgain) { apiSyncAgain = false; syncFromApi(); } }
     })();
     return apiSyncing;
   }
+  /* Las acciones en línea salen una tras otra: una misión llega al servidor después de la acción que la cumple */
+  let sendChain = Promise.resolve();
+  function sendInOrder(op) { const p = sendChain.then(() => sendOp(op)); sendChain = p.catch(() => {}); return p; }
   /* Envía una acción del usuario; si la API no responde, queda en la cola */
   function apiRun(op, { localQueue = true } = {}) {
     if (!A.connected) return;
@@ -1078,7 +1098,7 @@ export function bootKnetApp() {
     // Sin vincular: se encola (así no se pierden las eliminaciones) y la vinculación sube el resto del estado local
     if (!A.apiLinked) { queueOp(op); syncFromApi(); return; }
     const xpBefore = A.xp;
-    sendOp(op)
+    sendInOrder(op)
       .then((r) => { save(); if (r === "resync" || outbox().length) syncFromApi(); else if (A.xp !== xpBefore) refresh(); })
       .catch((e) => { if (isOffline(e)) { queueOp(op); apiLog(`sin backend; ${op.t} ${op.id} se enviará al reconectar`, e); } else apiLog(`el servidor rechazó ${op.t} ${op.id}`, e); });
   }
@@ -1185,7 +1205,7 @@ export function bootKnetApp() {
   const badgeNames = () => badges().filter(b => b.ok).map(b => b.n);
   const xpLine = (n) => `<div class="mono text-[13px]" style="color:var(--t-emerald)">+${n} XP</div>`;
   // Acciones de asistente (inscribirse, check-in, misiones, conectar, escanear): la cuenta admin no las tiene
-  const ADMIN_NO_ACTS = ["evsave", "attend", "nfcattend", "complete", "connect", "expjoin", "qrscan", "qrcam"];
+  const ADMIN_NO_ACTS = ["evsave", "attend", "nfcattend", "mgo", "sesq", "connect", "expjoin", "qrscan", "qrcam"];
   const ADMIN_TABS = ["perfil", "miseventos"], ADMIN_VIEWS = ["creator", "venue", "explore"]; // ver isAdminMode()
   const act = (a, v, label, cls = "pill-btn") => ADMIN_NO_ACTS.includes(a) && isAdminMode() ? "" : `<button type="button" class="${cls}" data-act="${a}" data-v="${esc(v)}">${label}</button>`;
   const avatarBg = (i) => ["linear-gradient(135deg,#A100FF,#7500C0)", "linear-gradient(135deg,#2F55E0,#7500C0)", "linear-gradient(135deg,#10B981,#2F55E0)"][i % 3];
@@ -1207,7 +1227,126 @@ export function bootKnetApp() {
     if (lvl() > lv) setTimeout(() => toast(`<b>¡Subiste a Nivel ${lvl()}!</b> · ${lvlName()}`, "trophy"), 450);
     badgeNames().filter(n => !before.includes(n)).forEach((n, k) => setTimeout(() => toast(`<b>Insignia desbloqueada:</b> ${n}`, "star"), 900 + k * 450));
     refresh();
+    if (kind !== "mission") scheduleMissionCheck(); // la acción que acaba de sumar XP puede cumplir una misión
   }
+  /* ---- Misiones verificables (knet-frontend#71) ----
+     Una misión no se completa con un clic: «Ir» lleva a la acción (goMission) y checkMissions() la completa sola cuando la
+     evidencia existe (check-in, pregunta, calificación, café o conexión; missions-core.js). El servidor repite la
+     evaluación antes de sumar la XP: si no la ve (422 mission_unmet), rejectMission() deshace la misión local.
+     srvProgress = avance que dio el servidor en el último sync (cuenta lo que este navegador no sabe, p. ej. el evento
+     de una conexión). A.mRej = misiones rechazadas: no se vuelven a completar solas hasta que el servidor diga que sí. */
+  let srvProgress = new Map(), missionCheckT = 0;
+  const sesFact = (code) => { const s = sessionById(code); return { code, ev: String(code).split(":")[0], kind: s ? s.kind : null }; };
+  const viaQr = (n) => { const q = (A.qrConn || []).find(x => x.key === n); return !!q && q.lugar === "En persona"; };
+  function missionFacts() {
+    const surveys = Object.keys(A.surveys || {}).map(hid => { const key = hid.split("@")[0];
+      return key.startsWith("ses:") ? sesFact(key.slice(4)) : key.startsWith("ev:") ? { code: "", ev: key.slice(3), kind: null } : null; }).filter(Boolean);
+    return { mainEv: MAIN_EV, checkins: (A.attended || []).map(sesFact),
+      questions: Object.entries(A.questions || {}).filter(([, l]) => l && l.length).map(([c]) => sesFact(c)), surveys,
+      coffees: Object.values(A.coffees || {}).filter(c => c && c.status === "accepted").map(c => ({ ev: c.ev || null })),
+      conns: (A.connections || []).map(n => ({ ev: null, source: viaQr(n) ? "qr" : "request" })) };
+  }
+  function missionState(m, facts = missionFacts()) {
+    const local = evaluate(m.goal, facts), srv = srvProgress.get(m.id);
+    return { met: local.met || !!(srv && srv.met), cur: Math.min(local.need, Math.max(local.cur, srv ? srv.cur || 0 : 0)), need: local.need };
+  }
+  function scheduleMissionCheck() { clearTimeout(missionCheckT); missionCheckT = setTimeout(checkMissions, 0); }
+  function checkMissions() {
+    if (!A.connected || isAdminMode()) return;
+    const facts = missionFacts();
+    missionPool().filter(m => m.goal && !A.done.includes(m.id)).forEach(m => {
+      const srv = srvProgress.get(m.id);
+      if (A.mRej && A.mRej[m.id]) { if (srv && srv.met) delete A.mRej[m.id]; else return; }
+      if (!missionState(m, facts).met) return;
+      award(() => A.done.push(m.id), m.xp, `Misión completada · ${m.title}`, "trophy", "mission");
+      apiRun({ t: "mission", id: m.id }); // apiRun envía en orden: después de la acción que la cumplió
+    });
+  }
+  /* El servidor no ve la evidencia de una misión que se completó en local: se deshace y se avisa */
+  function rejectMission(code) {
+    (A.mRej ||= {})[code] = Date.now();
+    if (synced("mission:" + code) || !A.done.includes(code)) { save(); return; }
+    const m = missionPool().find(x => x.id === code), xp = m ? m.xp : 0;
+    A.done = A.done.filter(x => x !== code); A.xp -= xp; A.xpLocal = Math.max(0, (A.xpLocal || 0) - xp);
+    notify("xp", `${t("mis.unmet")}${m ? " · " + m.title : ""}`, t("mis.unmetSub"));
+    toast(`<b>${esc(t("mis.unmet"))}</b><div class="text-[13px] text-mute">${esc(m ? m.title : code)} · ${esc(t("mis.unmetSub"))}</div>`, "info");
+    save(); refresh();
+  }
+  /* «Ir»: lleva a la vista donde se hace la acción de la misión */
+  function goMission(id) {
+    const m = missionPool().find(x => x.id === id); if (!m || !m.goal) return;
+    const g = m.goal, sel = getSel("main");
+    const evs = g.ev ? [g.ev] : g.slot != null ? [MAIN_EV] : uniq([sel.ev].concat(myEvIds())).filter(Boolean);
+    const sessions = evs.filter(e => A.events.includes(e) || (g.slot != null && e === MAIN_EV)).flatMap(e => {
+      const ev = evById(e); if (!ev) return [];
+      return (g.slot != null ? [0] : ev.days.map((_, d) => d)).flatMap(d => sessionsFor(e, d)).map(x => ({ id: x.id, ev: x.ev, kind: x.kind })); });
+    const surveys = (A.history || []).filter(h => h.key.startsWith("ses:")).map(h => { const code = h.key.slice(4), s = sessionById(code);
+      return { hid: h.id, code, kind: s ? s.kind : null, done: !!(A.surveys || {})[h.id] }; });
+    const to = goTarget(g, { mainEv: MAIN_EV, sessions, attended: A.attended, surveys });
+    const hint = (k) => toast(`<b>${esc(m.title)}</b><div class="text-[13px] text-mute">${esc(t(k))}</div>`, "target");
+    if (to.view === "session") {
+      const ev = to.ses.split(":")[0];
+      if (!A.events.includes(ev)) { const e = evById(ev); toast(`<b>${esc(t("mis.needReg").replace("{0}", e ? e.name : ev))}</b>`, "calendar"); showTab("eventos"); return; }
+      openAgendaSession(to.ses);
+      if (to.ask) setTimeout(() => openQuestion(to.ses), 120);
+      else if (g.t === "survey") hint("mis.hint.survey");
+      else setTimeout(() => { const b = document.querySelector(`.agenda-item[data-ses="${CSS.escape(to.ses)}"] [data-act="attend"]`); if (b) b.focus({ preventScroll: true }); }, 120);
+      return;
+    }
+    if (to.view === "survey") { openSurvey(to.hid); return; }
+    if (to.view === "coffee") { hint("mis.hint.coffee"); goTo((A.connections || []).length ? "red:connsCard" : "red:attendeesCard"); return; }
+    if (to.view === "conn") { hint("mis.hint.conn"); goTo("red:attendeesCard"); return; }
+    if (to.view === "scan") { hint("mis.hint.scan"); goTo("red:qrCard"); return; }
+    hint(g.t === "question" || g.t === "checkin" ? "mis.hint.noSession" : "mis.hint.survey"); showTab("agenda");
+  }
+
+  /* ---- Preguntas en las sesiones (knet-frontend#71): evidencia de las misiones «Haz una pregunta…».
+     A.questions[código de sesión] = [{ text, at, sv? (id del servidor) }]; se suben por la cola (operación «question»). */
+  let qFor = null;
+  const Q_MIN = 3, Q_MAX = 500;
+  function openQuestion(code) {
+    const s = sessionById(code); if (!s || isAdminMode()) return;
+    qFor = code; renderQuestion();
+    if ($("#m-sesq").hidden) openModal("sesq");
+    setTimeout(() => { const ta = $("#sqText"); if (ta) ta.focus(); }, 60);
+  }
+  function renderQuestion(err = "") {
+    const s = qFor && sessionById(qFor); if (!s) return;
+    const mine = (A.questions || {})[qFor] || [];
+    $("#sqBody").innerHTML = `<header class="pcard-h"><div><span class="pcard-k">${esc(s.kind)} · ${esc(s.tm)} · ${esc(s.room || "")}</span>
+        <h2 class="pcard-t" id="sqTitle">${esc(t("q.title"))}</h2><div class="text-mute text-[14px]">${esc(s.ttl)}</div></div>
+        <button type="button" class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="${esc(t("q.close"))}">${svg("x")}</button></header>
+      <label class="text-[13px] text-mute" for="sqText">${esc(t("q.label"))}</label>
+      <textarea class="input" id="sqText" rows="4" minlength="${Q_MIN}" maxlength="${Q_MAX}" placeholder="${esc(t("q.ph"))}"></textarea>
+      <p class="gf-err" id="sqErr" role="alert" ${err ? "" : "hidden"}>${esc(err)}</p>
+      ${mine.length ? `<div class="sq-mine"><div class="mono text-[11px] uppercase tracking-[.12em] text-mute">${esc(t("q.mine"))}</div><ul class="grid gap-2" id="sqList">${mine.map(q => `<li class="sq-item"><span>${esc(q.text)}</span><span class="chip ${q.sv ? "chip-emerald" : ""}">${svg(q.sv ? "check" : "clock")}${esc(t(q.sv ? "q.sent" : "q.pending"))}</span></li>`).join("")}</ul></div>` : ""}
+      <div class="gf-form-foot"><button type="button" class="btn btn-ghost btn-sm" data-close>${esc(t("q.cancel"))}</button><button type="button" class="btn btn-primary" data-sqsend>${svg("msg")}${esc(t("q.send"))}</button></div>`;
+  }
+  function sendQuestionLocal() {
+    const ta = $("#sqText"), text = ta ? ta.value.trim().replace(/[<>]/g, "") : "";
+    if (text.length < Q_MIN) { renderQuestion(t("q.short")); return; }
+    const code = qFor, at = Date.now();
+    ((A.questions ||= {})[code] ||= []).push({ text: text.slice(0, Q_MAX), at });
+    save(); renderQuestion();
+    toast(`<b>${esc(t("q.done"))}</b><div class="text-[13px] text-mute">${esc((sessionById(code) || {}).ttl || "")}</div>`, "msg");
+    apiRun({ t: "question", id: code + "|" + at, ses: code, at });
+    refresh(); scheduleMissionCheck(); // después de encolar la pregunta: la misión llega al servidor detrás de ella
+  }
+  async function sendQuestion(op) {
+    const q = ((A.questions || {})[op.ses] || []).find(x => x.at === op.at); if (!q || q.sv) return "ok";
+    try { const r = await api.askQuestion(op.ses, q.text); q.sv = r.question.id; save(); if (qFor === op.ses && !$("#m-sesq").hidden) renderQuestion(); return "ok"; }
+    catch (e) { if (keepLocal(e)) { apiLog(`la pregunta en ${op.ses} queda solo en local`, e); return "ok"; } throw e; }
+  }
+  /* Preguntas de la cuenta (otro dispositivo): se unen por id del servidor */
+  function mergeQuestions(list) {
+    (list || []).forEach(x => { if (!x || typeof x.sessionCode !== "string" || !x.id) return;
+      const l = ((A.questions ||= {})[x.sessionCode] ||= []);
+      if (l.some(q => q.sv === x.id)) return;
+      const same = l.find(q => !q.sv && q.text === x.text); if (same) { same.sv = x.id; return; }
+      l.push({ text: apiTxt(x.text, Q_MAX), at: Date.parse(x.createdAt) || Date.now(), sv: x.id }); });
+  }
+  $("#m-sesq").addEventListener("click", (e) => { if (e.target.closest("[data-sqsend]")) sendQuestionLocal(); });
+  $("#m-sesq").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && e.target.id === "sqText") sendQuestionLocal(); });
   const isDesk = () => window.matchMedia("(min-width: 1024px)").matches;
   const offsetTop = () => { const nav = $("#nav").offsetHeight, tabs = !isDesk() && inApp ? $("#appSide").offsetHeight : 0; return nav + tabs + 12; };
   function scrollToEl(el) { const y = el.getBoundingClientRect().top + window.scrollY - offsetTop(); window.scrollTo({ top: Math.max(0, y), behavior: reduce ? "auto" : "smooth" }); }
@@ -1640,10 +1779,14 @@ export function bootKnetApp() {
       path: LEVELS.map((name, i) => { const n = i + 1, got = L >= n, cur = Math.min(L, LEVELS.length) === n;
         return { n, name, got, cur, badgeHTML: lvlBadge(n, 40, !got), tip: got ? (cur ? "Tu nivel actual" : "Desbloqueado") : `Desde ${fmt(i * 500)} XP · te faltan ${fmt(i * 500 - A.xp)} XP` }; }) };
     const bs = badges();
-    const missions = { done: A.done.length, total: missionPool().length,
-      active: activeMissions().map(m => ({ id: m.id, icon: m.icon, title: m.title, sub: m.sub, xp: m.xp })),
-      event: eventMissions().map(m => ({ id: m.id, icon: m.icon, title: m.title, sub: m.sub, xp: m.xp, done: A.done.includes(m.id) })),
-      evLabel: t("org.evMissions"), doneLabel: t("org.missionDone"),
+    // Misiones verificables (knet-frontend#71): «Ir» a la acción + avance real (cur/need), sin botón «Completar»
+    const facts = missionFacts(), mView = (m) => { const st = missionState(m, facts);
+      return { id: m.id, icon: m.icon, title: m.title, sub: m.sub, xp: m.xp, done: A.done.includes(m.id), cur: st.cur, need: st.need, go: !!m.goal,
+        goAria: t("mis.goAria").replace("{0}", m.title) }; };
+    const pool = missionPool();
+    const missions = { done: A.done.filter(id => pool.some(m => m.id === id)).length, total: pool.length,
+      active: activeMissions().map(mView), event: eventMissions().map(mView),
+      evLabel: t("org.evMissions"), doneLabel: t("org.missionDone"), goLabel: t("mis.go"), progAria: t("mis.progAria"),
       avatar: { done: !!A.avatar, html: A.avatar ? avatarSVG(A.avatar, 40) : "" } };
     const curExp = EXPS.length && A.exp ? EXPS.find(e => e.id === A.exp.id) || null : null;
     const exp = EXPS.length ? { xp: EXP_XP, evName: evById(MAIN_EV).name, cur: curExp && { id: curExp.id, ic: curExp.ic, name: curExp.name, time: curExp.time }, joined: !!A.exp,
@@ -3302,7 +3445,11 @@ export function bootKnetApp() {
       done: list.filter(x => A.attended.includes(x.id)).length, total: list.length, hosted: !!ev.hosted, ended, nfc: nfcOk(), url: ev.url || "",
       lede: ended ? "Este evento ya terminó: puedes revisar a qué sesiones asististe y abrir sus resúmenes." : ev.hosted ? t("org.agendaLede") : "La IA eligió 4 sesiones de este día según tu rol, tu industria y tus intereses. Cada check-in alimenta el resumen de este evento.",
       emptyHosted: ev.hosted && !list.length ? t("org.agendaEmpty") : "", topicsAria: t("cap.topics"),
-      sessions: list.map(x => { const ok = A.attended.includes(x.id); return { id: x.id, tm: x.tm, kind: x.kind, room: x.room, ttl: x.ttl, tags: x.tags || [], why: x.why, ok, sumHTML: ok ? sumCtl("ses:" + x.id) : "" }; }),
+      sessions: list.map(x => { const ok = A.attended.includes(x.id), qn = ((A.questions || {})[x.id] || []).length;
+        return { id: x.id, tm: x.tm, kind: x.kind, room: x.room, ttl: x.ttl, tags: x.tags || [], why: x.why, ok, sumHTML: ok ? sumCtl("ses:" + x.id) : "",
+          // Preguntar en la sesión (knet-frontend#71): no en las de networking ni para la cuenta admin
+          ask: !ended && x.kind !== "Networking" && !isAdminMode(), qn }; }),
+      askLabel: t("q.ask"), askedLabel: t("q.asked"),
       foot: !d.matches.length ? "Tus matches aparecerán en Mi red cuando haya asistentes reales afines." : pending ? `${pending} conexiones estratégicas te esperan en Mi red.` : "Ya conectaste con todos tus matches sugeridos." } };
   }
 
@@ -5473,7 +5620,8 @@ export function bootKnetApp() {
     if (a === "frameclaim") { const f = FRAMES.find(x => x.id === v); if (!f || A.xp < f.xp) return; A.frames = (A.frames || []).concat(v); A.frame = v; save(); apiPatchProfile(["avatar"]); apiRun({ t: "reward", id: "frame:" + v, kind: "frame", rid: v }); toast(`<b>¡Recompensa reclamada!</b><div class="text-[13px] text-mute">${f.name} ya está en tu avatar.</div>`, "trophy"); refresh(); const c = $("#rewardsCard"); if (c) flash(c); return; }
     if (a === "frameon") { A.frame = v; save(); apiPatchProfile(["avatar"]); toast(`<b>Marco equipado</b>`, "star"); refresh(); return; }
     if (a === "frameoff") { A.frame = null; save(); apiPatchProfile(["avatar"]); refresh(); return; }
-    if (a === "complete") { const m = missionPool().find(x => x.id === v); if (!m || A.done.includes(v)) return; award(() => A.done.push(v), m.xp, `Misión completada · ${m.title}`); apiRun({ t: "mission", id: v }); return; }
+    if (a === "mgo") { goMission(v); return; }
+    if (a === "sesq") { openQuestion(v); return; }
     if (a === "flip") { b.classList.toggle("flipped"); return; }
     if (a === "avedit") { openAvatar(); return; }
     if (a === "pfedit") { editField = v; refresh(); const t2 = $("#pfe") || $("#pfeInts-q"); if (t2) { t2.focus(); if (t2.select) t2.select(); } return; }

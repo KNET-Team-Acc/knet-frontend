@@ -30,15 +30,24 @@ test("cuenta real: perfil, misión, consentimientos y supresión", async ({ page
   expect(me.legalVersion).toBeTruthy();
   await expect.poll(async () => (await engine(page)).apiLinked).toBe(true);
 
-  // Misión: el servidor la suma una vez y A.xp = xpServidor + A.xpLocal
-  await goTab(page, "quests");
+  // Misión verificable (knet-frontend#71): sin evidencia el servidor responde 422; una pregunta real en el keynote
+  // completa «Deja una pregunta al ponente del keynote» (c1), el servidor la suma una vez y A.xp = xpServidor + A.xpLocal
+  const code = "c1", hdr = { Authorization: `Bearer ${await token(page)}` };
+  const unmet = await fetch(`${API}/api/me/missions/${code}/complete`, { method: "POST", headers: hdr });
+  expect(unmet.status).toBe(422);
+  expect((await unmet.json()).error).toBe("mission_unmet");
+  expect([200, 201]).toContain((await fetch(`${API}/api/me/registrations/and`, { method: "POST", headers: hdr })).status);
+  await page.reload();
+  await expect.poll(async () => (await engine(page)).events).toContain("and");
+  await goTab(page, "agenda");
   await dismissOverlays(page, 500);
-  const btn = page.locator('#appPanel [data-act="complete"]').first();
-  const code = await btn.getAttribute("data-v");
-  await btn.click();
+  await page.locator('#appPanel [data-act="sesq"][data-v="and:0:0"]').click();
+  await page.locator("#sqText").fill("¿Qué aprendieron al llevar agentes a producción?");
+  await page.locator("#m-sesq [data-sqsend]").click();
   await expect.poll(async () => (await engine(page)).xpSynced?.includes(`mission:${code}`)).toBe(true);
   const missions = (await apiGet(page, "/api/me/missions")).json;
   expect(missions.missions.find((m) => m.code === code)?.completed).toBe(true);
+  expect((await apiGet(page, "/api/me/questions?eventId=and")).json.questions).toHaveLength(1);
   const A = await engine(page);
   expect(A.xp).toBe(missions.xp + A.xpLocal);
 

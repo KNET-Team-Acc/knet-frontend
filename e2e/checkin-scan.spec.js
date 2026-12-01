@@ -64,7 +64,9 @@ test("check-in: el clic solo abre el escáner; QR de otra sesión, de conexión 
   expect(api.lastCheckinMethod).toBe("qr");
   A = await engineState(page);
   expect(A.attended.filter((x) => x === code)).toHaveLength(1);
-  await expect.poll(async () => (await engineState(page)).xp).toBe(before.xp + 40);
+  // El check-in del keynote también cumple «Haz check-in en el keynote» (c7, +100; knet-frontend#71)
+  await expect.poll(async () => (await engineState(page)).done).toContain("c7");
+  await expect.poll(async () => (await engineState(page)).xp).toBe(before.xp + 40 + 100);
   await expect(first.locator('[data-act="attend"]')).toHaveCount(0); // no hay un segundo check-in
   expect(checkinPosts(api)).toBe(1);
   expect(errors).toEqual([]);
@@ -150,7 +152,9 @@ test("evento del panel: solo el QR firmado de la charla; sin firma, de otra char
   A = await engineState(page);
   expect(A.attended.filter((x) => x === S0)).toHaveLength(1);
   expect(A.xpSynced).toContain(`checkin:${S0}`); // ya la cuenta el servidor: no queda XP local pendiente
-  expect(A.xp).toBe(before.xp + 40);
+  // y, como es el keynote, cumple «Haz check-in en el keynote» (c7, +100), que el servidor confirma después del check-in
+  await expect.poll(() => api.missions.has("c7")).toBe(true);
+  await expect.poll(async () => (await engineState(page)).xp).toBe(before.xp + 40 + 100);
   expect(errors).toEqual([]);
 });
 
@@ -164,13 +168,19 @@ test("evento del panel sin conexión: se suma en local con el token; si al volve
   await item.locator('[data-act="attend"]').click();
   await expect(page.locator("#m-qrscan")).toBeHidden();
   await expect(item).toHaveClass(/is-done/);
+  // En local suma el check-in y la misión del keynote (c7), que queda en la cola detrás del check-in
+  await expect.poll(async () => (await engineState(page)).done).toContain("c7");
   let A = await engineState(page);
-  expect(A.xp).toBe(before.xp + 40);
+  expect(A.xp).toBe(before.xp + 40 + 100);
   expect(A.outbox.find((o) => o.t === "checkin" && o.id === S0)).toMatchObject({ token: forged(S0) });
+  expect(A.outbox.filter((o) => o.t === "checkin" || o.t === "mission").map((o) => o.t)).toEqual(["checkin", "mission"]);
 
   await goOnline(page, api);
   await expect.poll(() => api.checkinErrors).toEqual(["invalid_checkin"]);
   await expect.poll(async () => (await engineState(page)).attended).not.toContain(S0);
+  // Sin check-in en el servidor, la misión tampoco se cumple (422): se deshacen las dos
+  await expect.poll(async () => (await engineState(page)).done).not.toContain("c7");
+  expect(api.missions.has("c7")).toBe(false);
   A = await engineState(page);
   expect(A.xp).toBe(before.xp);
   expect(A.outbox.filter((o) => o.t === "checkin")).toHaveLength(0);

@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { installMockApi, seedSession, engineState } from "./support/mock-api.js";
+import { checkinByScan } from "./support/camera.js";
+import { goTab } from "./support/ui.js";
 
 /* Persistencia del panel en el servidor (knet-frontend#22 · knet-backend#19): notificaciones, recompensas del
    avatar e historial del AI Concierge, más los enlaces del correo (recuperar contraseña y confirmar el correo). */
@@ -18,8 +20,9 @@ test("notificaciones: llegan las de la cuenta, las nuevas se suben y abrir el pa
   await expect.poll(async () => (await engineState(page)).notifs.find((n) => n.id === "srv1")?.sv).toBe(true);
   await expect(page.locator("#notifCount")).toHaveText("1");
 
-  // Una notificación nueva (misión completada) sube junto con la que estaba pendiente en este navegador
-  await page.locator('#appPanel [data-act="complete"]').first().click();
+  // Una notificación nueva (XP de un check-in) sube junto con la que estaba pendiente en este navegador
+  await goTab(page, "agenda");
+  await checkinByScan(page, page.locator('#appPanel [data-act="attend"]').first());
   await expect.poll(() => api.notifs.map((n) => n.id)).toContain("old1");
   await expect.poll(() => api.notifs.some((n) => n.type === "xp" && /XP/.test(n.title))).toBe(true);
   const old = api.notifs.find((n) => n.id === "old1");

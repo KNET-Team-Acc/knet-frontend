@@ -169,3 +169,23 @@ describe("cuerpos", () => {
     expect(headersOf(fetch.mock.calls[1])["Content-Type"]).toBe("image/jpeg");
   });
 });
+
+describe("misiones verificables y preguntas (knet-frontend#71)", () => {
+  it("askQuestion y listQuestions usan /api/me/questions", async () => {
+    const { api, fetch } = await load({ auth: session(), fetchImpl: async () => json(201, { question: { id: "7" } }) });
+    await api.askQuestion("and:0:1", "¿Cómo empiezo con MCP?");
+    expect(fetch.mock.calls[0][0]).toBe(`${BASE}/api/me/questions`);
+    expect(fetch.mock.calls[0][1].method).toBe("POST");
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ sessionCode: "and:0:1", text: "¿Cómo empiezo con MCP?" });
+    await api.listQuestions("and");
+    expect(fetch.mock.calls[1][0]).toBe(`${BASE}/api/me/questions?eventId=and`);
+  });
+
+  it("una misión sin evidencia → ApiError 422 con el código mission_unmet", async () => {
+    const { api, ApiError } = await load({ auth: session(), fetchImpl: async () => json(422, { error: "mission_unmet", message: "Aún no cumples la misión", progress: { met: false, cur: 0, need: 1 } }) });
+    const e = await api.completeMission("tech-m1").catch((x) => x);
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e.status).toBe(422);
+    expect(e.code).toBe("mission_unmet");
+  });
+});

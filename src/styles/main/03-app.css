@@ -428,6 +428,15 @@ body.is-app .motto { margin-top: 16px; }
 @media (min-width: 481px) and (max-width: 767px) { .app-tab:last-child { grid-column: 1 / -1; } }
 @media (max-width: 480px) { .app-tab:last-child { grid-column: 1 / -1; } }
 .sv-card { width: min(600px, 100%); display: grid; gap: 16px; }
+/* Pregunta en una sesión (#m-sesq, knet-frontend#71) */
+.sq-card { width: min(560px, 100%); display: grid; gap: 12px; }
+.sq-mine { display: grid; gap: 8px; }
+.sq-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(var(--w-rgb),.04); font-size: 14px; }
+.sq-item > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.sq-item .chip { flex: none; }
+/* Avance de una misión verificable (QuestsTab) */
+.mis-act { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.mis-prog { font-variant-numeric: tabular-nums; }
 .sv-q { display: grid; gap: 10px; }
 .sv-q h4 { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sv-req { font: 600 10.5px var(--f-mono, monospace); text-transform: uppercase; letter-spacing: .08em; color: var(--t-gold); }

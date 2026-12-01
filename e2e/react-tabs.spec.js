@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installMockApi, seedSession, engineState, peerConnection, peerKey } from "./support/mock-api.js";
+import { installMockApi, seedSession, engineState, peerConnection, peerKey, goOnline } from "./support/mock-api.js";
 
 /**
  * Pestañas del panel que ya son componentes React (knet-frontend#22): «Mi perfil». El motor publica la vista
@@ -111,12 +111,26 @@ test("Misiones (React): insignias que se voltean, sin «Simular toque NFC» y la
   await expect(flip).toHaveClass(/flipped/);
   await expect(quests(page).locator('[data-act="nfc"]')).toHaveCount(0);
   await expect(quests(page)).not.toContainText("Simular toque NFC");
-  // Completar una misión la quita de la lista y suma su XP
-  const first = quests(page).locator('[data-act="complete"]').first(), code = await first.getAttribute("data-v");
-  await first.click();
-  await expect(quests(page).locator(`[data-act="complete"][data-v="${code}"]`)).toHaveCount(0);
-  expect((await engineState(page)).done).toContain(code);
-  await expect(flip).toHaveClass(/flipped/); // el repintado tras sumar XP no le quita «flipped»
+  // Misiones verificables (knet-frontend#71): no hay «Completar»; «Ir» lleva a la acción y la misión se completa sola
+  await expect(quests(page).locator('[data-act="complete"]')).toHaveCount(0);
+  await expect(quests(page)).not.toContainText("Completar");
+  await quests(page).locator('[data-act="mgo"][data-v="tech-m1"]').click(); // «Haz una pregunta en el deep dive de MCP»
+  await expect(page.locator('#appPanel .agenda-item[data-ses="and:0:1"]')).toBeVisible();
+  await expect(page.locator("#m-sesq")).toBeVisible();
+  await page.locator("#sqText").fill("¿Cómo gobiernan los permisos de las herramientas MCP?");
+  await page.locator("#m-sesq [data-sqsend]").click();
+  await expect.poll(async () => (await engineState(page)).done).toContain("tech-m1");
+  await expect.poll(() => api.missions.has("tech-m1")).toBe(true);
+  expect(api.opOrder.indexOf("question:and:0:1")).toBeLessThan(api.opOrder.indexOf("mission:tech-m1")); // la acción llega antes que la misión
+  await page.locator("#m-sesq [data-close]").first().click();
+  await page.goto("/#quests");
+  await expect(quests(page).locator('[data-act="mgo"][data-v="tech-m1"]')).toHaveCount(0);
+  const flip2 = quests(page).locator('[data-act="flip"]').first();
+  await flip2.click();
+  await expect(flip2).toHaveClass(/flipped/);
+  await goOnline(page, api); // un sync repinta la pestaña: no le quita «flipped»
+  await expect.poll(() => api.log.filter((r) => r.path === "/api/me/connections").length).toBeGreaterThanOrEqual(2);
+  await expect(flip2).toHaveClass(/flipped/);
   await quests(page).locator('.mission.special [data-act="avedit"]').click();
   await expect(page.locator("#m-avatar")).toBeVisible();
 });

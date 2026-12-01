@@ -163,15 +163,16 @@ test("admin: crea un evento completo, lo guarda como borrador, lo publica y los 
   await expect.poll(() => api.checkins.has(`${ev.id}:0:0`)).toBe(true);
   expect(api.lastCheckinToken).toBe(tok); // el token viaja a POST /api/me/checkins
 
-  // Misión del evento en «Misiones»
+  // Misión «presencial» del evento: el check-in firmado la cumple y se completa sola (knet-frontend#71), sin botón
+  const code = ev.missions[0].code;
+  await expect.poll(() => api.missions.get(code)).toBeTruthy();
+  expect(api.opOrder.indexOf(`checkin:${ev.id}:0:0`)).toBeLessThan(api.opOrder.indexOf(`mission:${code}`));
   await page.goto("/#quests");
   const evm = page.locator("#eventMissions");
   await expect(evm).toContainText("Visita la feria de datos");
   await expect(evm).toContainText("+120 XP");
-  const code = ev.missions[0].code;
-  await evm.locator(`[data-act="complete"][data-v="${code}"]`).click();
-  await expect.poll(() => api.missions.get(code)).toBeTruthy();
   await expect(evm).toContainText("Completada");
+  await expect(evm.locator('[data-act="complete"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
