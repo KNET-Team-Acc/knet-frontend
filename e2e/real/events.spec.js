@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { signUpViaUi, goTab, dismissOverlays } from "../support/ui.js";
+import { deleteTestAccount } from "../support/real-cleanup.js";
 
 /**
  * Catálogo real contra knet-backend (issue #16): GET /api/events trae los 4 eventos con fuente oficial y una
@@ -12,6 +13,9 @@ const apiGet = async (page, path) => {
   const r = await fetch(API + path, { headers: { Authorization: `Bearer ${await token(page)}` } });
   return { status: r.status, json: r.status === 204 ? null : await r.json().catch(() => null) };
 };
+
+let email = null;
+test.afterEach(async () => { await deleteTestAccount(API, email); email = null; }); // también si la prueba falla a medias
 
 test("catálogo real: los 4 eventos del backend y la inscripción en cada uno", async ({ page }) => {
   const problems = [];
@@ -27,7 +31,7 @@ test("catálogo real: los 4 eventos del backend y la inscripción en cada uno", 
 
   await page.addInitScript(() => localStorage.setItem("knet-storage-pref", JSON.stringify({ preferencias: false })));
   await page.goto("/");
-  await signUpViaUi(page, { name: "E2E Catálogo" });
+  email = await signUpViaUi(page, { name: "E2E Catálogo" });
   await expect.poll(async () => (await page.evaluate(() => JSON.parse(localStorage.getItem("knet-demo-v1") || "null")))?.apiLinked).toBe(true);
 
   await goTab(page, "miseventos");

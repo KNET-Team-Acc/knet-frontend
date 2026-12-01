@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { signUpViaUi, goTab, dismissOverlays } from "../support/ui.js";
+import { deleteTestAccount } from "../support/real-cleanup.js";
 
 /**
  * Flujo completo contra knet-backend real (ver playwright.real.config.js): cuenta, perfil, misión con
@@ -13,10 +14,14 @@ const apiGet = async (page, path) => {
 };
 const engine = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("knet-demo-v1") || "null"));
 
+let created = null;
+test.afterEach(async () => { await deleteTestAccount(API, created); created = null; }); // si la prueba no llegó a la supresión
+
 test("cuenta real: perfil, misión, consentimientos y supresión", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("knet-storage-pref", JSON.stringify({ preferencias: false })));
   await page.goto("/");
   const email = await signUpViaUi(page, { name: "E2E Real" });
+  created = email;
 
   // El perfil y la aceptación legal están en el servidor
   await expect.poll(async () => (await apiGet(page, "/api/me")).json?.user?.role).toBe("Gerente de Producto");
