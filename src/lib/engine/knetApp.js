@@ -4169,12 +4169,24 @@ export function bootKnetApp() {
     const spot = tourEl.querySelector(".tour-spot"), card = tourEl.querySelector(".tour-card");
     const step = tourI >= 1 && tourI <= TOUR.length ? TOUR[tourI - 1] : null, tg = step && tourTarget(step[0]);
     if (!tg) { spot.style.opacity = "0"; card.classList.add("is-center"); card.style.left = card.style.top = ""; return; }
-    const r = tg.getBoundingClientRect(), pad = 6, desk = isDesk();
-    const top = desk ? r.top : Math.max(r.top, 70), h = desk ? r.height : Math.min(r.height, window.innerHeight * .42);
-    spot.style.opacity = "1"; Object.assign(spot.style, { left: (r.left - pad) + "px", top: (top - pad) + "px", width: (r.width + pad * 2) + "px", height: (h + pad * 2) + "px" });
+    const r = tg.getBoundingClientRect(), pad = 6;
     card.classList.remove("is-center");
-    if (desk) { const cw = card.offsetWidth, ch = card.offsetHeight; card.style.left = Math.min(window.innerWidth - cw - 16, r.right + 22) + "px"; card.style.top = Math.max(16, Math.min(window.innerHeight - ch - 16, r.top + r.height / 2 - ch / 2)) + "px"; }
-    else { card.style.left = ""; card.style.top = ""; }
+    if (isDesk()) {
+      spot.style.opacity = "1"; Object.assign(spot.style, { left: (r.left - pad) + "px", top: (r.top - pad) + "px", width: (r.width + pad * 2) + "px", height: (r.height + pad * 2) + "px" });
+      const cw = card.offsetWidth, ch = card.offsetHeight; card.style.left = Math.min(window.innerWidth - cw - 16, r.right + 22) + "px"; card.style.top = Math.max(16, Math.min(window.innerHeight - ch - 16, r.top + r.height / 2 - ch / 2)) + "px";
+      return;
+    }
+    // Móvil/tablet (knet-frontend#76): la tarjeta es una hoja anclada (abajo, o a la derecha en horizontal bajo) y el
+    // resaltado se recorta al hueco libre entre el header y la tarjeta, para no tapar nunca lo que se explica.
+    card.style.left = card.style.top = "";
+    const c = card.getBoundingClientRect(), gap = 12, nav = document.getElementById("nav");
+    const side = c.left > window.innerWidth / 2, minTop = (nav ? Math.max(0, nav.getBoundingClientRect().bottom) : 64) + pad + 6;
+    const maxBottom = side ? window.innerHeight - gap : c.top - gap - pad, maxRight = side ? c.left - gap - pad : window.innerWidth;
+    const top = Math.max(r.top, minTop), bottom = Math.min(r.bottom, maxBottom);
+    if (bottom - top < 96 && r.top > minTop + 4) { window.scrollBy({ top: r.top - minTop, behavior: "instant" }); return; } // el scroll vuelve a llamar a tourPlace
+    const left = Math.max(r.left, pad), right = Math.min(r.right, maxRight);
+    if (bottom - top < 24 || right - left < 24) { spot.style.opacity = "0"; return; }
+    spot.style.opacity = "1"; Object.assign(spot.style, { left: (left - pad) + "px", top: (top - pad) + "px", width: (right - left + pad * 2) + "px", height: (bottom - top + pad * 2) + "px" });
   }
   function tourRender() {
     const total = TOUR.length, p = PERSONAS[A.ind] || {}, name = A.profile && A.profile.name ? first(A.profile.name) : first(p.name || "");
@@ -4187,7 +4199,7 @@ export function bootKnetApp() {
       html = `<span class="tour-k">${svg(T[3])}Paso ${tourI} de ${total}</span><h3>${esc(t(T[2]))}</h3><p>${txt}</p>
       <div class="tour-dots" aria-hidden="true">${TOUR.map((_, i) => `<i class="${i === tourI - 1 ? "on" : i < tourI - 1 ? "past" : ""}"></i>`).join("")}</div>
       <div class="tour-actions"><button type="button" class="btn btn-ghost btn-sm" data-tour="skip">Saltar</button><span class="tour-sp"></span>${tourI > 1 ? `<button type="button" class="btn btn-ghost btn-sm" data-tour="prev">Anterior</button>` : ""}<button type="button" class="btn btn-primary btn-sm" data-tour="next">${tourI === total ? "Terminar" : "Siguiente"}${svg("arrow")}</button></div>`; }
-    card.innerHTML = html;
+    card.innerHTML = `<button type="button" class="tour-x" data-tour="skip" aria-label="Cerrar" title="Cerrar">${svg("x")}</button>` + html;
     if (window.KNET_I18N && document.documentElement.lang === "en") window.KNET_I18N.apply("en");
     requestAnimationFrame(() => { tourPlace(); const b = card.querySelector('[data-tour="next"],[data-tour="end"]'); if (b) b.focus({ preventScroll: true }); });
   }
