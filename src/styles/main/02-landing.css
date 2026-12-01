@@ -291,7 +291,15 @@
 .motto-arrow > span { position: absolute; left: 0; right: 8px; top: 50%; height: 2px; margin-top: -1px; border-radius: 2px; background: linear-gradient(90deg, rgba(161,0,255,.2), #BE82FF, #3D6BFF, rgba(61,107,255,.2)); background-size: 300% 100%; animation: cycFlowH 2.4s linear infinite; }
 .motto-arrow .ico { width: 14px; height: 14px; margin-left: auto; }
 .motto-star { color: var(--t-lilac); font-size: 16px; text-shadow: 0 0 12px rgba(190,130,255,.9), 0 0 24px rgba(61,107,255,.5); animation: pulse 2.4s ease-in-out infinite; }
-@media (max-width: 560px) { .motto-star { display: none; } .motto-arrow { width: 22px; } .motto-node { padding: 8px 12px; } }
+/* Móvil y tablet (knet-frontend#78): cuadrícula 2×2 «Evento → Insight» / «Conexión → Acción» con píldoras del mismo
+   ancho; sin estrellas ni la flecha que cruzaba el salto de línea (hijo 5: ✦ Evento → Insight [→] Conexión → Acción ✦). */
+@media (max-width: 767px) {
+  .motto-row { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 10px 8px; width: min(100%, 420px); }
+  .motto-star, .motto-row > .motto-arrow:nth-child(5) { display: none; }
+  .motto-node { justify-content: center; min-width: 0; padding: 9px 12px; white-space: nowrap; }
+  .motto-arrow { width: 24px; }
+}
+@media (max-width: 380px) { .motto-node { gap: 6px; padding: 8px 10px; font-size: 14.5px; } .motto-node .ico { width: 16px; height: 16px; } .motto-arrow { width: 18px; } }
 
 .footbar { margin-top: 8px; padding-top: 22px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; font-size: 13px; color: var(--muted); }
 .footbar-credits b { color: var(--t-soft); font-weight: 600; }
