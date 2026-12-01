@@ -264,6 +264,7 @@ test("admin: cuenta de gestión sin funciones de asistente (solo Mi cuenta y Pan
   await expect(card(page)).toBeVisible();
   await expect(page.locator("#appPanel .th")).not.toContainText("XP");
   await expect(page.locator("#tourBtn")).toBeHidden();
+  await expect(page.locator("#tourBtnM")).toBeHidden(); // tampoco el del panel en móvil
   await expect(page.locator("[data-meview]")).toHaveText(["Panel de eventos", "Recintos", "Catálogo publicado"]);
 
   // Catálogo publicado: se ven los eventos y su ficha, sin «Inscribirse»

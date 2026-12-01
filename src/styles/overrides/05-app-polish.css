@@ -16,6 +16,14 @@
 .side-tour { margin-top: 12px; width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--r-md, 14px); border: 1px dashed rgba(161,0,255,.6); background: rgba(161,0,255,.08); color: var(--fg); font-weight: 600; font-size: 14px; text-align: left; transition: background .2s, border-color .2s; }
 .side-tour:hover { background: rgba(161,0,255,.16); border-color: var(--accent); }
 .side-tour .ico, .side-tour svg { width: 18px; height: 18px; color: var(--accent-soft); flex: none; }
+/* Móvil y tablet: el del menú lateral se oculta (el menú es sticky y lo montaba sobre el encabezado de cada pestaña)
+   y se muestra #tourBtnM en el flujo del panel, antes del encabezado, con fondo opaco */
+.side-tour-m { display: none; }
+@media (max-width: 1023px) {
+  .app-side .side-tour { display: none; }
+  .side-tour-m { display: flex; position: static; margin: 0 0 18px; min-height: 48px; background: rgb(var(--d-rgb)); box-shadow: 4px 4px 0 rgba(161,0,255,.5); }
+  .side-tour-m:hover { background: #1c1030; }
+}
 
 /* Invitaciones: pestaña dentro de Mis eventos (selector .me-seg) con contador de pendientes */
 .app-tab-dot.inv { background: #06B6D4; color: #03141A; }

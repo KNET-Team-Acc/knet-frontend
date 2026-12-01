@@ -24,7 +24,7 @@ async function openTour(page, { width, height }) {
   await seedSession(page);
   await page.goto("/#perfil");
   await waitSync(api);
-  await page.locator("#tourBtn").click();
+  await page.locator("[data-tour-open]:visible").click(); // < 1024 px: #tourBtnM (en el panel); escritorio: #tourBtn
   await expect(page.locator(".tour")).toHaveCount(1);
 }
 
