@@ -9,10 +9,15 @@
  * knet-frontend#36: aforo (detalles; barra inscritos/aforo en la lista), vistas «Inscritos» (st.view.k = "regs",
  * paginada y exportable a CSV) y «Calificaciones» ("rates") por evento, y varios temas por charla (st.topics, hasta 6,
  * del catálogo de GET /api/topics o escritos a mano) con un selector que se repinta solo (paintTopics).
+ * knet-frontend#107: vista «QR de check-in» ("qr") con el QR firmado y estático de cada charla (knet-backend#44,
+ * GET /api/admin/events/:id/checkin-codes): descargar en SVG e imprimir un cartel por página (también sirve para
+ * «Guardar como PDF»). Los eventos del catálogo no tienen QR oficial: la vista lo explica y no pide códigos.
  *
  * El motor (knetApp.js) crea el panel con createOrganizer(ctx) y le delega los clics, envíos y cambios de
  * #appPanel que tengan data-org. Todos los textos van por ctx.t / ctx.tf (claves org.* de I18N en navigation.js).
  */
+
+import { byDay, qrFileName, qrSvg } from "./checkin-qr.js";
 
 export const ORG_STEPS = ["details", "days", "sessions", "speakers", "missions", "venue", "preview"];
 const KINDS = ["Keynote", "Panel", "Taller", "Charla", "Networking"];
@@ -127,7 +132,8 @@ export function createOrganizer(ctx) {
 
   function itemActions(e) {
     const views = `<button type="button" class="btn btn-ghost btn-sm" data-org="regs" data-v="${esc(e.id)}" ${busyAttr()}>${svg("users")}${t("org.regs")}</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-org="rates" data-v="${esc(e.id)}" ${busyAttr()}>${svg("star")}${t("org.rates")}</button>`;
+              <button type="button" class="btn btn-ghost btn-sm" data-org="rates" data-v="${esc(e.id)}" ${busyAttr()}>${svg("star")}${t("org.rates")}</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-org="qr" data-v="${esc(e.id)}" ${busyAttr()}>${svg("qr")}${t("org.qr")}</button>`;
     if (e.catalog) return `<span class="chip" title="${esc(t("org.catalogHint"))}">${svg("lock")}${t("org.catalog")}</span>${views}`;
     return `${statusChip(e.status)}<button type="button" class="btn btn-ghost btn-sm" data-org="edit" data-v="${esc(e.id)}" ${busyAttr()}>${svg("pen")}${t("org.edit")}</button>${views}
               <button type="button" class="pill-btn ${st.ask === "del:" + e.id ? "danger" : ""}" data-org="del" data-v="${esc(e.id)}" ${busyAttr()}>${st.ask === "del:" + e.id ? t("org.delSure") : t("org.del")}</button>`;
@@ -275,9 +281,17 @@ export function createOrganizer(ctx) {
   }
   async function loadView() {
     const v = st.view; if (!v) return;
+    // Catálogo: su agenda la recomienda la IA y no tiene QR oficial (el servidor respondería 409 catalog_event)
+    if (v.k === "qr" && v.ev.catalog) { v.data = { catalog: true }; v.err = null; rr(); return; }
     v.loading = true;
-    try { v.data = v.k === "regs" ? await api.admin.listRegistrations(v.ev.id, { limit: REG_PAGE, offset: v.offset }) : await api.admin.surveys(v.ev.id); v.err = null; }
-    catch (e) { v.err = errText(e); if (e instanceof ApiError && e.status === 403 && (e.body || {}).error === "forbidden_role") ctx.onRoleLost(); }
+    try {
+      v.data = v.k === "regs" ? await api.admin.listRegistrations(v.ev.id, { limit: REG_PAGE, offset: v.offset })
+        : v.k === "qr" ? await api.admin.checkinCodes(v.ev.id) : await api.admin.surveys(v.ev.id);
+      v.err = null;
+    }
+    catch (e) {
+      if (v.k === "qr" && e instanceof ApiError && (e.body || {}).error === "catalog_event") { v.data = { catalog: true }; v.err = null; return; }
+      v.err = errText(e); if (e instanceof ApiError && e.status === 403 && (e.body || {}).error === "forbidden_role") ctx.onRoleLost(); }
     finally { v.loading = false; if (st.view === v) rr(); }
   }
   const fmtDate = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(ctx.locale(), { day: "numeric", month: "short", year: "numeric" }); };
@@ -313,14 +327,66 @@ export function createOrganizer(ctx) {
           ${r.comment ? `<p>${esc(r.comment)}</p>` : ""}${r.answers && Array.isArray(r.answers.best) && r.answers.best.length ? `<div class="org-ttags">${r.answers.best.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>` : ""}</li>`).join("")}</ul>`
       : `<p class="text-mute text-[13.5px]">${t("org.rates.noComments")}</p>`}`;
   }
+  const VIEWS = { regs: ["users", "org.regs"], rates: ["star", "org.rates"], qr: ["qr", "org.qr"] };
   function viewHTML() {
     const v = st.view, e = v.ev;
     return `<article class="pcard" id="orgCard">
-      <header class="pcard-h"><div><span class="pcard-k">${t(v.k === "regs" ? "org.regs" : "org.rates")}</span><h2 class="pcard-t">${esc(e.name || e.id)}</h2></div>
-        <div class="flex flex-wrap items-center gap-2">${["regs", "rates"].map((k) => `<button type="button" class="btn btn-ghost btn-sm ${k === v.k ? "is-saved" : ""}" data-org="${k}" data-v="${esc(e.id)}" ${k === v.k ? 'aria-current="page"' : ""}>${svg(k === "regs" ? "users" : "star")}${t(k === "regs" ? "org.regs" : "org.rates")}</button>`).join("")}<button type="button" class="btn btn-ghost btn-sm" data-org="vback">${svg("chevl")}${t("org.back")}</button></div></header>
+      <header class="pcard-h"><div><span class="pcard-k">${t(VIEWS[v.k][1])}</span><h2 class="pcard-t">${esc(e.name || e.id)}</h2></div>
+        <div class="flex flex-wrap items-center gap-2">${Object.entries(VIEWS).map(([k, [ic, lbl]]) => `<button type="button" class="btn btn-ghost btn-sm ${k === v.k ? "is-saved" : ""}" data-org="${k}" data-v="${esc(e.id)}" ${k === v.k ? 'aria-current="page"' : ""}>${svg(ic)}${t(lbl)}</button>`).join("")}<button type="button" class="btn btn-ghost btn-sm" data-org="vback">${svg("chevl")}${t("org.back")}</button></div></header>
       ${msgHTML()}
-      ${v.err ? `<p class="org-msg is-err" role="alert">${svg("info")}<span>${esc(v.err)}</span></p>` : v.k === "regs" ? regsHTML(v) : ratesHTML(v)}
+      ${v.err ? `<p class="org-msg is-err" role="alert">${svg("info")}<span>${esc(v.err)}</span></p>` : v.k === "regs" ? regsHTML(v) : v.k === "qr" ? qrHTML(v) : ratesHTML(v)}
     </article>`;
+  }
+
+  /* ---------- QR de check-in de cada charla (knet-frontend#107) ---------- */
+  const dayLine = (ev, day) => {
+    const iso = ev && Array.isArray(ev.days) ? ev.days[day] : null, d = iso ? new Date(`${iso}T12:00:00`) : null;
+    const date = d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(ctx.locale(), { weekday: "long", day: "numeric", month: "long" }) : "";
+    return date ? tf("org.qr.dayDate", day + 1, date) : tf("org.qr.day", day + 1);
+  };
+  const talkMeta = (x) => [x.time, x.room || t("org.roomTbc"), x.speaker].filter(Boolean).join(" · ");
+  function qrHTML(v) {
+    const d = v.data;
+    if (!d) return `<div class="dempty">${svg("clock")} ${t("org.loading")}</div>`;
+    if (d.catalog) return `<div class="me-empty org-qr-none">${svg("lock")}<span>${t("org.qr.catalog")}</span></div>`;
+    const all = d.sessions || [];
+    if (!all.length) return `<div class="me-empty org-qr-none">${svg("mic")}<span>${t("org.qr.empty")}</span></div>`;
+    return `<p class="text-mute text-[14px]" style="margin-top:-6px">${t("org.qr.lede")}</p>
+      ${d.status !== "published" ? `<p class="org-msg is-warn" role="status">${svg("info")}<span>${t("org.qr.draft")}</span></p>` : ""}
+      <div class="org-vsum"><span class="org-qr-count">${svg("mic")}${tn("org.countTalks", all.length)}</span>
+        <button type="button" class="btn btn-primary btn-sm" data-org="qrprint" data-v="">${svg("file")}${t("org.qr.printAll")}</button></div>
+      <p class="text-mute text-[13px]">${t("org.qr.pdfHint")}</p>
+      ${byDay(all).map((g) => `<section class="org-qr-day"><h3 class="av-lbl">${esc(dayLine(v.ev, g.day))}</h3>
+        <ul class="org-qr-grid">${g.sessions.map((x) => `<li class="org-qr-item" data-qr-code="${esc(x.sessionCode)}">
+          <div class="org-qr-img">${qrSvg(x.token, { label: tf("org.qr.aria", x.title) })}</div>
+          <div class="org-qr-info"><b class="org-qr-t">${esc(x.title)}</b><span class="text-mute text-[13px]">${esc(talkMeta(x))}</span><code class="org-qr-code">${esc(x.sessionCode)}</code>
+            <span class="flex flex-wrap gap-2"><button type="button" class="btn btn-ghost btn-sm" data-org="qrsvg" data-v="${esc(x.sessionCode)}" aria-label="${esc(tf("org.qr.svgAria", x.title))}">${svg("file")}${t("org.qr.svg")}</button><button type="button" class="btn btn-ghost btn-sm" data-org="qrprint" data-v="${esc(x.sessionCode)}" aria-label="${esc(tf("org.qr.printAria", x.title))}">${svg("file")}${t("org.qr.print")}</button></span></div>
+        </li>`).join("")}</ul></section>`).join("")}`;
+  }
+  const qrSessions = (code) => { const d = st.view && st.view.data, all = (d && d.sessions) || []; return code ? all.filter((x) => x.sessionCode === code) : byDay(all).flatMap((g) => g.sessions); };
+  function downloadQr(code) {
+    const x = qrSessions(code)[0]; if (!x) return;
+    const url = URL.createObjectURL(new Blob([qrSvg(x.token, { label: tf("org.qr.aria", x.title), cls: "" })], { type: "image/svg+xml" }));
+    const a = document.createElement("a"); a.href = url; a.download = qrFileName(x.sessionCode); document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+  /* Un cartel por página (@media print de 06-organizer.css): al imprimir solo sale #orgPrint */
+  function clearPrint() { const n = document.getElementById("orgPrint"); if (n) n.remove(); document.body.classList.remove("org-printing"); }
+  function printQr(code) {
+    const v = st.view, list = qrSessions(code); if (!v || !list.length) return;
+    clearPrint();
+    const box = document.createElement("div"); box.id = "orgPrint";
+    box.innerHTML = list.map((x) => `<section class="org-poster" data-qr-code="${esc(x.sessionCode)}">
+        <p class="org-poster-k">${t("org.qr.poster.k")} · ${esc(v.ev.name || "")}</p>
+        <h1 class="org-poster-t">${esc(x.title)}</h1>
+        <p class="org-poster-m">${esc(dayLine(v.ev, x.day))} · ${esc(talkMeta(x))}</p>
+        <div class="org-poster-qr">${qrSvg(x.token, { label: tf("org.qr.aria", x.title), cls: "" })}</div>
+        <p class="org-poster-how">${t("org.qr.poster.how")}</p>
+        <p class="org-poster-c">${esc(x.sessionCode)}</p>
+      </section>`).join("");
+    document.body.appendChild(box); document.body.classList.add("org-printing");
+    window.addEventListener("afterprint", clearPrint, { once: true });
+    window.print();
   }
   /* CSV con todos los inscritos (se piden de 200 en 200). BOM para que Excel lea las tildes */
   async function exportCsv() {
@@ -528,8 +594,10 @@ export function createOrganizer(ctx) {
     else if (k === "publish") publish(true);
     else if (k === "unpublish") publish(false);
     else if (k === "explore") ctx.goExplore(st.cur.id);
-    else if (k === "regs" || k === "rates") openView(k, v);
-    else if (k === "vback") { st.view = null; setMsg(null); rr(); loadList(); }
+    else if (k === "regs" || k === "rates" || k === "qr") openView(k, v);
+    else if (k === "qrsvg") downloadQr(v);
+    else if (k === "qrprint") printQr(v);
+    else if (k === "vback") { clearPrint(); st.view = null; setMsg(null); rr(); loadList(); }
     else if (k === "page" && st.view) { st.view.offset = Math.max(0, st.view.offset + (+v) * REG_PAGE); loadView(); }
     else if (k === "csv") exportCsv();
     else if (k === "topicAdd") addTopic(v);

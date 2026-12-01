@@ -115,6 +115,13 @@ test("admin real: crea y publica un evento, y como asistente lo usa", async ({ p
   expect((await apiCall(page, "GET", `/api/admin/events/${id}/checkin-codes`)).json.sessions[0].token).toBe(tok); // estático: se puede imprimir
   const cat = await apiCall(page, "GET", "/api/admin/events/and/checkin-codes");
   expect([cat.status, cat.json?.error]).toEqual([409, "catalog_event"]);
+  // La vista «QR de check-in» del panel (knet-frontend#107) pinta el QR de la charla con ese mismo token
+  await card.locator('[data-org="back"]').first().click();
+  await card.locator(`[data-org-ev="${id}"] [data-org="qr"]`).click();
+  await expect(card.locator(".org-qr-item")).toHaveCount(1);
+  await expect(card.locator(`.org-qr-item[data-qr-code="${id}:0:0"]`)).toContainText("Keynote de apertura real");
+  await expect(card.locator(".org-qr-item svg[role=img] path")).toHaveCount(1);
+  await card.locator('[data-org="vback"]').click();
 
   // Como asistente: inscripción, agenda oficial y check-in con el código del servidor
   setRole(email, "attendee");

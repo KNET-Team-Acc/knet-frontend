@@ -520,3 +520,33 @@ const CK_EN = {
 };
 Object.assign(I18N.es, CK_ES);
 Object.assign(I18N.en, CK_EN);
+
+/* Panel de eventos › «QR de check-in» de cada charla (org.qr.*, knet-frontend#107; token de knet-backend#44) */
+const ORG_QR_ES = {
+  "org.qr": "QR de check-in",
+  "org.qr.lede": "Un QR firmado por charla. Es estático: imprímelo una vez y sirve durante todo el evento. Quien lo escanea desde «Check-in» en su Agenda registra su asistencia en esa charla.",
+  "org.qr.draft": "El evento está en borrador: los QR ya funcionan, pero los asistentes no verán sus charlas hasta que lo publiques.",
+  "org.qr.empty": "Este evento aún no tiene charlas: agrégalas en el paso «Charlas» para generar sus QR.",
+  "org.qr.catalog": "Los eventos del catálogo no tienen QR oficial de check-in: su agenda la recomienda la IA a cada asistente y no es la oficial del evento.",
+  "org.qr.printAll": "Imprimir todos", "org.qr.print": "Imprimir", "org.qr.svg": "Descargar SVG",
+  "org.qr.pdfHint": "Se imprime un cartel por página. Para un PDF, elige «Guardar como PDF» al imprimir.",
+  "org.qr.day": "Día {0}", "org.qr.dayDate": "Día {0} · {1}",
+  "org.qr.aria": "QR de check-in de «{0}»", "org.qr.svgAria": "Descargar en SVG el QR de «{0}»", "org.qr.printAria": "Imprimir el cartel de «{0}»",
+  "org.qr.poster.k": "Check-in KNET",
+  "org.qr.poster.how": "Abre KNET › Agenda, pulsa «Check-in» en esta charla y escanea este código para registrar tu asistencia.",
+};
+const ORG_QR_EN = {
+  "org.qr": "Check-in QR",
+  "org.qr.lede": "One signed QR per talk. It’s static: print it once and it works for the whole event. Whoever scans it from “Check-in” in their Agenda records their attendance at that talk.",
+  "org.qr.draft": "The event is a draft: the QRs already work, but attendees won’t see its talks until you publish it.",
+  "org.qr.empty": "This event has no talks yet: add them in the “Talks” step to generate their QRs.",
+  "org.qr.catalog": "Catalog events don’t have an official check-in QR: their agenda is recommended by AI to each attendee and isn’t the event’s official one.",
+  "org.qr.printAll": "Print all", "org.qr.print": "Print", "org.qr.svg": "Download SVG",
+  "org.qr.pdfHint": "One sign is printed per page. For a PDF, choose “Save as PDF” when printing.",
+  "org.qr.day": "Day {0}", "org.qr.dayDate": "Day {0} · {1}",
+  "org.qr.aria": "Check-in QR for “{0}”", "org.qr.svgAria": "Download the QR for “{0}” as SVG", "org.qr.printAria": "Print the sign for “{0}”",
+  "org.qr.poster.k": "KNET check-in",
+  "org.qr.poster.how": "Open KNET › Agenda, tap “Check-in” on this talk and scan this code to record your attendance.",
+};
+Object.assign(I18N.es, ORG_QR_ES);
+Object.assign(I18N.en, ORG_QR_EN);
