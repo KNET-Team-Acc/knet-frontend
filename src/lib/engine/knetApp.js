@@ -4200,8 +4200,7 @@ export function bootKnetApp() {
         <header class="pcard-h"><div class="min-w-0"><span class="pcard-k">${esc(t("adm.kicker"))}</span><h2 class="pcard-t">${esc(t("adm.account"))}</h2></div></header>
         <div class="adm-head"><span class="adm-photo${myPhoto() ? " has-photo" : ""}">${meAvatar(64)}</span><span class="adm-id"><b>${esc(p.name)}</b><span class="adm-sub">${esc(t("adm.role"))}</span><button type="button" class="btn btn-ghost btn-sm adm-photo-btn" data-admphoto>${svg("camera")}${esc(t(myPhoto() ? "adm.ph.change" : "adm.ph.add"))}</button></span></div>
         <div class="kv-list">${mail ? row("adm.email", mail) : ""}${row("adm.roleLbl", t("adm.badge"))}</div>
-        <p class="text-mute text-[13px]" style="margin-top:12px">${esc(t("adm.note"))}</p>
-        <div class="flex flex-wrap gap-2" style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-act="goto" data-v="creador">${svg("pen")}${esc(t("adm.go"))}</button></div>
+        <p class="adm-note text-mute text-[13px]">${esc(t("adm.note"))}</p>
       </article></div><div class="stack">${permisosHTML()}</div></div>`;
   }
   const org = createOrganizer({
