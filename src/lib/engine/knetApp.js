@@ -1214,13 +1214,14 @@ export function bootKnetApp() {
   const meAvatar = (size) => `<span class="me-av${frameCls()}">${myFace(size)}</span>`;
   function renderBanner() {
     const p = PERSONAS[A.ind], into = A.xp % 500, max = lvlMax();
-    if (isAdminMode()) { $("#sideMe").innerHTML = `<button type="button" class="side-me" data-goprofile aria-label="Ir a Mi perfil">${meAvatar(48)}<span class="min-w-0"><b>${esc(p.name)}</b><span class="side-role">${esc(t("adm.role"))}</span><span class="side-lvl">${svg("shield")}${esc(t("adm.badge"))}</span></span></button>`; return; }
+    // Cuenta admin (knet-frontend#98): avatar (foto › iniciales, #99) + nombre, rol e insignia en texto, sin escudo
+    if (isAdminMode()) { $("#sideMe").innerHTML = `<button type="button" class="side-me adm-me" data-goprofile aria-label="Ir a Mi perfil">${meAvatar(48)}<span class="adm-id"><b>${esc(p.name)}</b><span class="side-role">${esc(t("adm.role"))}</span><span class="adm-pill">${esc(t("adm.badge"))}</span></span></button>`; return; }
     $("#sideMe").innerHTML = `<button type="button" class="side-me" data-goprofile aria-label="Ir a Mi perfil">${meAvatar(48)}<span class="min-w-0"><b>${esc(p.name)}</b><span class="side-role">${esc(IND[A.ind].role)}</span><span class="side-lvl">${lvlBadge(lvl(), 18)}Nv ${lvl()} · ${lvlName()}</span><span class="side-xp"><i style="width:${max ? 100 : into / 5}%"></i></span><span class="side-xp-t tabular">${fmt(A.xp)} XP${max ? "" : ` · faltan ${fmt(500 - into)}`}</span></span></button>`;
   }
   function tabHead(tab) {
     const p = PERSONAS[A.ind], d = IND[A.ind], into = A.xp % 500, max = lvlMax(), [title, desc] = TAB_DESC[tab], num = (TABS.find(x => x[0] === tab) || [])[1];
     if (isAdminMode()) return `<header class="th">
-      <div class="th-me-wrap"><button type="button" class="th-me" data-goprofile aria-label="Ir a Mi perfil">${meAvatar(58)}<span class="th-id"><b>${esc(p.name)}</b><span class="th-role">${esc(t("adm.role"))}</span><span class="th-lvl">${svg("shield")}${esc(t("adm.badge"))}</span></span></button></div>
+      <div class="th-me-wrap"><button type="button" class="th-me adm-me" data-goprofile aria-label="Ir a Mi perfil">${meAvatar(58)}<span class="th-id adm-id"><b>${esc(p.name)}</b><span class="th-role">${esc(t("adm.role"))}</span><span class="adm-pill">${esc(t("adm.badge"))}</span></span></button></div>
       <div class="th-tab"><span class="th-n mono">${num}</span><div class="min-w-0"><h1 class="th-t">${esc(t(tab === "perfil" ? "adm.perfil" : "adm.tab"))}</h1><p class="th-d">${esc(t(tab === "perfil" ? "adm.perfilDesc" : "adm.tabDesc"))}</p></div></div>
     </header>`;
     return `<header class="th">
@@ -4177,8 +4178,9 @@ export function bootKnetApp() {
     const p = PERSONAS[A.ind], mail = A.accountEmail || sessionEmail() || "";
     const row = (k, v) => `<div class="kv-wrap"><div class="kv"><span class="kv-k">${esc(t(k))}</span><span class="kv-v">${esc(v)}</span></div></div>`;
     return `<div class="app-grid-2"><div class="stack"><article class="pcard" id="adminCard">
-        <header class="pcard-h"><div><span class="pcard-k">${esc(t("adm.kicker"))}</span><h2 class="pcard-t">${esc(t("adm.account"))}</h2></div><span class="chip chip-accent">${svg("shield")}${esc(t("adm.badge"))}</span></header>
-        <div class="kv-list">${row("adm.name", p.name)}${mail ? row("adm.email", mail) : ""}${row("adm.roleLbl", t("adm.badge"))}</div>
+        <header class="pcard-h"><div class="min-w-0"><span class="pcard-k">${esc(t("adm.kicker"))}</span><h2 class="pcard-t">${esc(t("adm.account"))}</h2></div></header>
+        <div class="adm-head"><span class="adm-photo">${meAvatar(64)}</span><span class="adm-id"><b>${esc(p.name)}</b><span class="adm-sub">${esc(t("adm.role"))}</span></span></div>
+        <div class="kv-list">${mail ? row("adm.email", mail) : ""}${row("adm.roleLbl", t("adm.badge"))}</div>
         <p class="text-mute text-[13px]" style="margin-top:12px">${esc(t("adm.note"))}</p>
         <div class="flex flex-wrap gap-2" style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-act="goto" data-v="creador">${svg("pen")}${esc(t("adm.go"))}</button></div>
       </article></div><div class="stack">${permisosHTML()}</div></div>`;

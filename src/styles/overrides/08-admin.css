@@ -1,0 +1,33 @@
+/* Cuenta admin (knet-frontend#98): tarjeta de gestión en la barra lateral y la cabecera, y «Datos de la cuenta».
+   Sin escudo: avatar (foto › iniciales; la foto la añade #99) + nombre, rol e insignia en texto que fluye sin cortes forzados. */
+.adm-me { align-items: center; }
+.adm-me .me-av { align-self: center; }
+.adm-id { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.adm-id > b { max-width: 100%; }
+.side-me.adm-me .side-role { margin-top: 0; }
+
+/* Insignia «Admin de KNET»: una sola línea, tamaño de texto */
+.adm-pill {
+  display: inline-flex; align-items: center; align-self: flex-start; justify-self: start; width: fit-content; max-width: 100%; margin-top: 3px; padding: 3px 9px;
+  border-radius: 999px; border: 1px solid rgba(161,0,255,.45); background: rgba(161,0,255,.14);
+  color: var(--accent-pale, var(--t-lilac)); font-family: var(--f-mono); font-size: 10.5px; font-weight: 600;
+  letter-spacing: .06em; text-transform: uppercase; line-height: 1.4;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+html.theme-light .adm-pill { color: #5A0094; background: rgba(161,0,255,.1); }
+
+/* «Datos de la cuenta»: cabecera con la imagen de perfil/gestión */
+#adminCard .pcard-h > div { flex: 1 1 180px; }
+.adm-head { display: grid; grid-template-columns: 64px minmax(0,1fr); gap: 14px; align-items: center; margin: 16px 0 14px; }
+.adm-photo { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; overflow: visible; }
+.adm-photo .me-photo { display: block; width: 64px; height: 64px; border-radius: 50%; object-fit: cover; }
+.adm-head .adm-id b { font-family: var(--f-display); font-size: 18px; line-height: 1.2; overflow-wrap: anywhere; }
+.adm-sub { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+#adminCard .kv-k { overflow-wrap: anywhere; }
+
+@media (max-width: 480px) {
+  .adm-head { grid-template-columns: 52px minmax(0,1fr); gap: 12px; }
+  .adm-photo { width: 52px; height: 52px; }
+  .adm-photo .me-photo, .adm-photo .team-avatar { width: 52px !important; height: 52px !important; font-size: 17px !important; }
+  #adminCard .btn { width: 100%; justify-content: center; }
+}
