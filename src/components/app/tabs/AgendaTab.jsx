@@ -5,7 +5,7 @@ import TabHead from "./TabHead";
 
 /**
  * Pestaña «Agenda» como componente React (knet-frontend#54). La vista la calcula agendaView() del motor.
- * Acciones en el motor por delegación en #appPanel: data-act="attend|nfcattend|goto|evinfo|evactive", los controles
+ * Acciones en el motor por delegación en #appPanel: data-act="attend|nfcattend|sesq|goto|evinfo|evactive", los controles
  * del resumen (data-sumend/sumopen/sumdl, HTML de sumCtl) y el selector de evento y día. Se conservan #agendaCard y
  * [data-ses] (el Concierge enlaza y resalta una sesión).
  */
@@ -70,6 +70,8 @@ function Session({ x, ag }) {
                 <Act act="attend" v={x.id} cls="btn btn-emerald btn-sm"><Icon name="qr" />Check-in QR · +40 XP</Act>
                 {ag.nfc ? <Act act="nfcattend" v={x.id} cls="btn btn-ghost btn-sm"><Icon name="nfc" />Check-in NFC</Act> : null}
               </>}
+          {/* Pregunta en la sesión (knet-frontend#71): evidencia de las misiones «Haz una pregunta…» */}
+          {x.ask ? <Act act="sesq" v={x.id} cls="btn btn-ghost btn-sm"><Icon name="msg" />{x.qn ? `${ag.askedLabel} · ${x.qn}` : ag.askLabel}</Act> : null}
         </div>
       </div>
     </div>

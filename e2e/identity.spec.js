@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installMockApi, seedSession, engineState, goOnline, peerConnection, catalogConnection, peerKey } from "./support/mock-api.js";
+import { installMockApi, seedSession, engineState, goOnline, peerConnection, catalogConnection, peerKey, MISSIONS_DONE } from "./support/mock-api.js";
 import { goTab } from "./support/ui.js";
 
 /* knet-frontend#33: cada persona se identifica por u:<userId> (usuario real) o c:<contactId> (catálogo), nunca por su
@@ -132,6 +132,7 @@ test("migración: un estado guardado por nombre pasa a claves sin perder conexio
     requests: { "Sara Núñez": { status: "pending", at: now - 2e5, real: true, userId: UID_S, via: "dir", headline: "Data Lead · Rappi" } },
     outbox: [{ t: "dm", id: `Laura M.|${now - 3e5}`, n: "Laura M.", at: now - 3e5 }],
     actions: { "f-Laura M.": true },
+    done: MISSIONS_DONE, // la conexión por QR y el café aceptado cumplirían misiones (knet-frontend#71): aquí solo cuenta la migración
   } });
   await page.goto("/#red");
   await waitSync(api);

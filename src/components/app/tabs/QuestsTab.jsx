@@ -5,7 +5,7 @@ import { AvProf } from "./PeerFace";
 
 /**
  * Pestaña «Misiones» como componente React (knet-frontend#22). La vista la calcula questsView() del motor.
- * Las acciones siguen en el motor por delegación en #appPanel: data-act="complete|nfc|flip|avedit|goto|expjoin|expno",
+ * Las acciones siguen en el motor por delegación en #appPanel: data-act="mgo|flip|avedit|goto|expjoin|expno",
  * data-lbscope (ranking) y data-gm (misiones grupales). Se conservan los ids (#lbCard, #expCard, #groupCard,
  * #eventMissions) porque el motor y los enlaces internos los usan.
  * Las frases con valores van en un solo nodo de texto (plantilla) para que el traductor las reconozca.
@@ -100,6 +100,18 @@ function Mission({ icon, title, sub, done, children, cls = "", tileStyle }) {
   );
 }
 
+/* Misión verificable (knet-frontend#71): no hay «Completar»; «Ir» lleva a la acción y la misión se completa sola
+   cuando el motor ve la evidencia (check-in, pregunta, calificación, café o conexión). cur/need = avance real. */
+function MissionAct({ x, m }) {
+  if (x.done) return <span className="chip chip-emerald"><Icon name="check" />{m.doneLabel}</span>;
+  return (
+    <div className="mis-act">
+      {x.need > 1 ? <span className="chip mis-prog" role="status" aria-label={`${m.progAria} ${x.cur}/${x.need}`}>{`${x.cur}/${x.need}`}</span> : null}
+      {x.go ? <button type="button" className="btn btn-primary btn-sm" data-act="mgo" data-v={x.id} aria-label={x.goAria}>{m.goLabel}<Icon name="arrow" /></button> : null}
+    </div>
+  );
+}
+
 function Missions({ m, exp }) {
   const sub = (text) => <div className="text-[12px] text-mute">{text}</div>;
   return (
@@ -111,7 +123,7 @@ function Missions({ m, exp }) {
       <div className="grid gap-3">
         {m.active.length ? m.active.map((x) => (
           <Mission key={x.id} icon={<Icon name={x.icon} />} title={x.title} sub={sub(`${x.sub} · +${x.xp} XP`)}>
-            <button type="button" className="btn btn-emerald btn-sm" data-act="complete" data-v={x.id}>Completar</button>
+            <MissionAct x={x} m={m} />
           </Mission>
         )) : <div className="dempty"><Icon name="trophy" />{" Completaste todas las misiones de la temporada. Nuevas misiones se abren en el siguiente bloque."}</div>}
       </div>
@@ -121,9 +133,7 @@ function Missions({ m, exp }) {
           <div className="grid gap-3" id="eventMissions">
             {m.event.map((x) => (
               <Mission key={x.id} done={x.done} icon={<Icon name={x.icon} />} title={x.title} sub={sub(`${x.sub} · +${x.xp} XP`)}>
-                {x.done
-                  ? <span className="chip chip-emerald"><Icon name="check" />{m.doneLabel}</span>
-                  : <button type="button" className="btn btn-emerald btn-sm" data-act="complete" data-v={x.id}>Completar</button>}
+                <MissionAct x={x} m={m} />
               </Mission>
             ))}
           </div>

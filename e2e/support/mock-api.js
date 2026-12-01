@@ -9,6 +9,10 @@
  * El build de las pruebas apunta VITE_API_URL a MOCK_API (ver playwright.config.js).
  */
 import { LEGAL } from "../../src/data/config.js";
+import { COMMON_M } from "../../src/data/gamification.js";
+import { IND } from "../../src/data/industries.js";
+import { MAIN_EV } from "../../src/data/events.js";
+import { evaluate, goalOf } from "../../src/lib/engine/missions-core.js";
 
 /** Versión vigente de Términos y Política (la misma que pide el frontend) */
 export const LEGAL_VERSION = LEGAL.version;
@@ -19,6 +23,33 @@ export const USER_ID = "11111111-2222-4333-8444-555555555555";
 export const mockCheckinToken = (code) => `knetc1.${code}.${Buffer.from(`mock-sig:${code}`).toString("base64url").padEnd(43, "A").slice(0, 43)}`;
 
 const MISSION_XP = { default: 50 };
+/** Todas las misiones del catálogo de la industria tech + comunes, ya hechas: para pruebas ajenas a las misiones (knet-frontend#71) */
+export const MISSIONS_DONE = [...IND.tech.missions, ...COMMON_M].map((m) => m.code);
+
+/* Misiones verificables en el mock (knet-frontend#71): mismo catálogo y misma evaluación que el backend */
+const KINDS = ["Keynote", "Panel", "Taller", "Charla"];
+function mockKind(state, code) {
+  const [ev, di, i] = code.split(":"), hosted = state.admin.get(ev);
+  if (hosted) { const s = hosted.sessions.find((x) => x.code === code); return s ? s.kind : null; }
+  if (ev === MAIN_EV && +di === 0) { const row = (IND[state.user.industry] || IND.tech).agenda[+i]; return row ? row[1] : null; }
+  return KINDS[(+i + +di) % 4];
+}
+function mockFacts(state) {
+  const ses = (code) => ({ code, ev: code.split(":")[0], kind: mockKind(state, code) });
+  return { mainEv: MAIN_EV, checkins: [...state.checkins].map(ses), questions: [...new Set(state.questions.map((q) => q.sessionCode))].map(ses),
+    surveys: state.surveysSent.map((x) => (x.body && x.body.sessionCode ? ses(x.body.sessionCode) : { code: "", ev: x.eventId, kind: null })),
+    coffees: state.coffees.filter((c) => ["accepted", "done"].includes(c.status)).map(() => ({ ev: null })),
+    conns: state.connections.filter((c) => c.status === "accepted").map((c) => ({ ev: c.eventId || null, source: c.source })) };
+}
+function mockMission(state, code) {
+  const cat = [...(IND[state.user.industry] || IND.tech).missions, ...COMMON_M].find((x) => x.code === code);
+  if (cat) return cat;
+  for (const e of state.admin.values()) {
+    const mi = (e.missions || []).find((x) => x.code === code);
+    if (mi) return { kind: "event", eventId: e.id, tags: mi.tags || [mi.type], xp: mi.xp };
+  }
+  return null;
+}
 
 export function seedUser(over = {}) {
   return {
@@ -54,6 +85,12 @@ export async function installMockApi(page, opts = {}) {
     chatDeletes: [],            // eventId de cada DELETE /api/me/concierge (null = sin parámetro)
     mail: [],                  // { kind: "forgot" | "reset" | "verify", value }
     missions: new Map(),     // code → xp
+    // Misiones verificables (knet-frontend#71): como el backend, POST …/complete responde 422 mission_unmet sin la evidencia.
+    // opts.missionsTrust = true → el comportamiento anterior (cualquier código se completa), para pruebas ajenas a las misiones.
+    missionsTrust: !!opts.missionsTrust,
+    missionCalls: [],        // códigos de cada POST /api/me/missions/:code/complete, en orden
+    questions: [],           // { id, sessionCode, text } de POST /api/me/questions
+    opOrder: [],             // "checkin:<code>" | "question:<code>" | "mission:<code>" en el orden en que llegan
     checkins: new Set(),
     checkinErrors: [], // códigos de error 400 de POST /api/me/checkins (knet-backend#44)
     registrations: new Set(opts.registrations || ["and"]),
@@ -292,10 +329,26 @@ export async function installMockApi(page, opts = {}) {
     if (path === "/api/me/missions") return json(200, { missions: [...state.missions].map(([code, xp]) => ({ code, xp, completed: true })), xp: state.user.xp });
     if ((m = /^\/api\/me\/missions\/(.+)\/complete$/.exec(path))) {
       const code = decodeURIComponent(m[1]);
+      state.missionCalls.push(code); state.opOrder.push("mission:" + code);
       if (state.missions.has(code)) return json(409, { error: "conflict", message: "Ya completaste la misión" });
-      const xp = state.missionXp ?? MISSION_XP.default;
+      const mi = mockMission(state, code);
+      if (!state.missionsTrust) {
+        if (!mi) return json(404, { error: "not_found", message: `No existe la misión ${code}` });
+        const progress = evaluate(goalOf(mi), mockFacts(state));
+        if (!progress.met) return json(422, { error: "mission_unmet", message: "Aún no cumples la misión", progress });
+      }
+      const xp = state.missionXp ?? (mi && mi.xp) ?? MISSION_XP.default; // XP del catálogo, como el backend
       state.missions.set(code, xp); state.user.xp += xp;
       return json(201, { mission: { code, completed: true }, xpAwarded: xp, xp: state.user.xp });
+    }
+    if (path === "/api/me/questions" && method === "GET") return json(200, { questions: state.questions.map((q) => ({ ...q, eventId: q.sessionCode.split(":")[0], createdAt: new Date().toISOString() })) });
+    if (path === "/api/me/questions" && method === "POST") {
+      const text = String(body.text || "").trim();
+      if (text.length < 3 || text.length > 500) return json(400, { error: "bad_request", message: "La pregunta debe tener entre 3 y 500 caracteres" });
+      if (!state.registrations.has(String(body.sessionCode).split(":")[0])) return json(403, { error: "not_registered" });
+      const q = { id: String(state.questions.length + 1), sessionCode: body.sessionCode, text };
+      state.questions.push(q); state.opOrder.push("question:" + body.sessionCode);
+      return json(201, { question: { ...q, eventId: q.sessionCode.split(":")[0], createdAt: new Date().toISOString() } });
     }
     if (path === "/api/me/checkins" && method === "GET") return json(200, { checkins: [...state.checkins].map((c) => ({ sessionCode: c })) });
     if (path === "/api/me/checkins" && method === "POST") {
@@ -312,7 +365,7 @@ export async function installMockApi(page, opts = {}) {
       if (hosted && !body.token) return bad("checkin_token_required", "Escanea el QR oficial de la sala");
       if (!hosted && body.token) return bad("invalid_checkin", "Los eventos del catálogo no tienen QR oficial de check-in");
       if (state.checkins.has(code)) return json(409, { error: "conflict" });
-      state.checkins.add(code); state.user.xp += 40; state.lastCheckinMethod = body.method; state.lastCheckinToken = body.token || null;
+      state.checkins.add(code); state.opOrder.push("checkin:" + code); state.user.xp += 40; state.lastCheckinMethod = body.method; state.lastCheckinToken = body.token || null;
       return json(201, { checkin: { sessionCode: code }, xpAwarded: 40, xp: state.user.xp });
     }
     // Contactos del catálogo (matches): solo si la prueba los da; si no, 404 como un backend sin contactos

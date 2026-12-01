@@ -75,7 +75,8 @@ test("offline: el café y el DM se encolan (coffee, dm) y se envían en orden al
   const start = api.log.length;
   await goOnline(page, api);
   await expect.poll(async () => (await engineState(page)).outbox.length).toBe(0);
-  const sent = api.log.slice(start).filter((r) => r.method === "POST").map((r) => r.path);
+  // (sin las notificaciones: la misión de conexión por QR con Diego, knet-frontend#71, deja las suyas)
+  const sent = api.log.slice(start).filter((r) => r.method === "POST" && r.path !== "/api/me/notifications").map((r) => r.path);
   expect(sent).toEqual(["/api/me/coffees", "/api/me/messages/7"]);
   expect(api.messages[0].body).toBe("Te escribo sin señal");
 });
@@ -499,8 +500,11 @@ test("escáner: el QR envía una solicitud pendiente sin XP; la conexión y los 
   A = await engineState(page);
   expect(A.requests[VQ]).toBeUndefined();
   expect(A.xpSynced).toContain(`conn:${VQ}`);
+  // La conexión por QR aceptada cumple «Conecta con un asistente escaneando su QR» (c6, +150; knet-frontend#71)
+  await expect.poll(() => api.missions.has("c6")).toBe(true);
+  await expect.poll(async () => (await engineState(page)).xp).toBe(before.xp + 100 + 150);
+  A = await engineState(page);
   expect(A.xp).toBe(api.user.xp + A.xpLocal);
-  expect(A.xp).toBe(before.xp + 100);
   expect(A.notifs.some((n) => n.title === "Valentina Q aceptó tu solicitud")).toBe(true);
   await expect(page.locator("#sentSec")).toHaveCount(0);
   await expect(page.locator(`#connsCard [data-cmsg="${VQ}"]`)).toBeVisible();

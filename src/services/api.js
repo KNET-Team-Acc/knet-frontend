@@ -220,6 +220,9 @@ export const api = {
   // Misiones y XP
   listMissions: () => request("GET", "/api/me/missions"),
   completeMission: (code) => request("POST", `/api/me/missions/${enc(code)}/complete`),
+  // Preguntas en sesiones (knet-frontend#71): evidencia de las misiones «Haz una pregunta…»
+  askQuestion: (sessionCode, text) => request("POST", "/api/me/questions", { sessionCode, text }),
+  listQuestions: (eventId) => request("GET", `/api/me/questions${eventId ? `?eventId=${enc(eventId)}` : ""}`),
 
   // Sesiones y check-ins. listSessions aún no pinta la agenda: el frontend conserva sus títulos personalizados.
   listSessions: (eventId, day = 0) => request("GET", `/api/events/${enc(eventId)}/sessions?day=${Number(day) || 0}`),

@@ -559,6 +559,38 @@ const CK_EN = {
 Object.assign(I18N.es, CK_ES);
 Object.assign(I18N.en, CK_EN);
 
+/* Misiones verificables y preguntas en sesiones (mis.*, q.*, knet-frontend#71) */
+const MIS_ES = {
+  "mis.go": "Ir", "mis.goAria": "Ir a la acción de la misión: {0}", "mis.progAria": "Avance",
+  "mis.unmet": "Misión sin completar", "mis.unmetSub": "El servidor no registra la acción: hazla desde la app y se completará sola.",
+  "mis.needReg": "Inscríbete en {0} para hacer esta misión",
+  "mis.hint.noSession": "No encontramos esa sesión en tu agenda: revisa los días de tu evento.",
+  "mis.hint.survey": "Haz check-in en una sesión; cuando termine podrás calificarla desde su resumen.",
+  "mis.hint.coffee": "Abre el perfil o el chat de una de tus conexiones y propón un café.",
+  "mis.hint.conn": "Envía solicitudes desde el directorio de asistentes: la misión avanza cuando las aceptan.",
+  "mis.hint.scan": "Usa «Escanear credencial» con la persona: la misión se completa cuando acepta la conexión.",
+  "q.ask": "Hacer una pregunta", "q.asked": "Tus preguntas", "q.title": "Pregunta para la sesión", "q.close": "Cerrar",
+  "q.label": "Escribe tu pregunta (3 a 500 caracteres)", "q.ph": "¿Qué te gustaría preguntar en esta sesión?",
+  "q.mine": "Tus preguntas en esta sesión", "q.sent": "Enviada", "q.pending": "Pendiente de enviar",
+  "q.cancel": "Cerrar", "q.send": "Enviar pregunta", "q.short": "Escribe al menos 3 caracteres.", "q.done": "Pregunta enviada",
+};
+const MIS_EN = {
+  "mis.go": "Go", "mis.goAria": "Go to the mission’s action: {0}", "mis.progAria": "Progress",
+  "mis.unmet": "Mission not completed", "mis.unmetSub": "The server has no record of the action: do it in the app and it will complete on its own.",
+  "mis.needReg": "Register for {0} to do this mission",
+  "mis.hint.noSession": "We couldn’t find that session in your agenda: check your event’s days.",
+  "mis.hint.survey": "Check in to a session; when it ends you can rate it from its summary.",
+  "mis.hint.coffee": "Open a connection’s profile or chat and propose a coffee.",
+  "mis.hint.conn": "Send requests from the attendee directory: the mission advances when they accept.",
+  "mis.hint.scan": "Use “Scan badge” with the person: the mission completes when they accept the connection.",
+  "q.ask": "Ask a question", "q.asked": "Your questions", "q.title": "Question for the session", "q.close": "Close",
+  "q.label": "Write your question (3 to 500 characters)", "q.ph": "What would you like to ask in this session?",
+  "q.mine": "Your questions in this session", "q.sent": "Sent", "q.pending": "Waiting to be sent",
+  "q.cancel": "Close", "q.send": "Send question", "q.short": "Write at least 3 characters.", "q.done": "Question sent",
+};
+Object.assign(I18N.es, MIS_ES);
+Object.assign(I18N.en, MIS_EN);
+
 /* Panel de eventos › «QR de check-in» de cada charla (org.qr.*, knet-frontend#107; token de knet-backend#44) */
 const ORG_QR_ES = {
   "org.qr": "QR de check-in",
