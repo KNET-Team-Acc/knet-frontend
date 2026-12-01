@@ -270,6 +270,9 @@ test("admin: cuenta de gestión sin funciones de asistente (solo Mi cuenta y Pan
   await page.locator('[data-meview="explore"]').click();
   await expect(page.locator('#appPanel [data-act="evinfo"]').first()).toBeVisible();
   await expect(page.locator('#appPanel [data-act="evsave"]')).toHaveCount(0);
+  // knet-frontend#101: sin el bloque introductorio de afinidad; la primera tarjeta es ya el listado
+  await expect(page.locator("#appPanel")).not.toContainText(/Después del Summit|Próximos eventos afines a tu perfil|Ordenados por afinidad/);
+  await expect(page.locator("#appPanel .stack > .ev-grid:first-child")).toBeVisible();
   await page.locator('#appPanel [data-act="evinfo"]').first().click();
   await expect(page.locator("#m-event")).toBeVisible();
   await expect(page.locator('#m-event [data-eact="save"]')).toHaveCount(0);

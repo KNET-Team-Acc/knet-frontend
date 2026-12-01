@@ -36,6 +36,8 @@ test("Mis eventos (React): resumen con detalle, evento activo, historial y cambi
   await expect(t.locator("#selEvCard")).toHaveCount(0);
   await t.locator('.me-seg-b[data-meview="explore"]').click();
   await expect(t.locator('.me-seg-b[data-meview="explore"]')).toHaveAttribute("aria-selected", "true");
+  // El asistente conserva el bloque de afinidad (solo se quitó en el catálogo del admin, knet-frontend#101)
+  await expect(t).toContainText("Próximos eventos afines a tu perfil");
   await t.locator('.me-seg-b[data-meview="mine"]').click();
   await expect(t.locator("#selEvCard")).toBeVisible();
   expect(errors).toEqual([]);
