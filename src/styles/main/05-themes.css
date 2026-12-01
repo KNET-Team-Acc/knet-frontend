@@ -169,6 +169,9 @@ html.theme-light .ditem small { color: #574E63; }
 html.theme-light .ditem-btn:hover { border-color: rgba(35,64,200,.6); background: rgba(61,107,255,.07); }
 html.theme-light .dempty { color: #3D3547; background: rgba(255,253,249,.7); border-color: rgba(10,7,16,.4); }
 html.theme-light .dcheck input { accent-color: #047857; }
+html.theme-light .dplan-del { color: #574E63; }
+html.theme-light .dplan-del:hover, html.theme-light .dplan-del:focus-visible { color: #B91C1C; background: rgba(185,28,28,.08); border-color: rgba(185,28,28,.4); }
+html.theme-light .dundo { color: #3D3547; }
 html.theme-light .pill-btn { color: #5A0094; background: rgba(161,0,255,.1); border-color: rgba(161,0,255,.6); }
 html.theme-light .pill-btn:hover { background: rgba(161,0,255,.18); }
 

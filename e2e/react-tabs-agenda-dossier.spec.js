@@ -71,3 +71,60 @@ test("Dossier (React): selector con «Todos», plan de 30 días, copiar sin port
   await expect(t.locator('[data-act="dospdf"]')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("Dossier › Acción: eliminar un ítem del plan, deshacer y que no reaparezca al recargar (knet-frontend#73)", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => { // portapapeles bloqueado → el resumen se lee en #copyTa
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("bloqueado")) }, configurable: true });
+  });
+  const api = await installMockApi(page);
+  await seedSession(page);
+  await page.goto("/#resumen");
+  await waitSync(api);
+  const t = tab(page, "resumen"), items = t.locator(".dplan"), total = await items.count();
+  expect(total).toBeGreaterThan(1);
+  const stat = t.locator(".stat").nth(3).locator(".stat-v");
+
+  // Marcar y luego eliminar el mismo ítem: sale de la lista y del contador
+  const first = items.first(), id = await first.locator("input").getAttribute("data-action"), text = (await first.locator(".dcheck span").textContent()).trim();
+  await first.locator("input").check();
+  await expect(stat).toContainText(`1/${total}`);
+  await first.locator('[data-act="actdel"]').click();
+  await expect(items).toHaveCount(total - 1);
+  await expect(t.locator(`[data-action="${id}"]`)).toHaveCount(0);
+  await expect(stat).toContainText(`0/${total - 1}`);
+  const undo = t.locator('.dundo [data-act="actundo"]');
+  await expect(undo).toBeFocused();
+  await expect(t.locator(".dundo")).toContainText(text);
+
+  // Deshacer: vuelve marcado, en su sitio, con el foco en su papelera
+  await undo.click();
+  await expect(items).toHaveCount(total);
+  await expect(t.locator(`[data-action="${id}"]`)).toBeChecked();
+  await expect(t.locator(`[data-act="actdel"][data-v="${id}"]`)).toBeFocused();
+  await expect(t.locator(".dundo")).toHaveCount(0);
+  await expect(stat).toContainText(`1/${total}`);
+
+  // Eliminar de nuevo y recargar: sigue fuera
+  await t.locator(`[data-act="actdel"][data-v="${id}"]`).click();
+  await expect(items).toHaveCount(total - 1);
+  const st = await engineState(page);
+  expect(st.actionsGone[id]).toBe(true);
+  expect(st.actions[id]).toBeUndefined();
+  await page.reload();
+  await expect(t.locator(".dplan")).toHaveCount(total - 1);
+  await expect(t.locator(`[data-action="${id}"]`)).toHaveCount(0);
+  await expect(t.locator(".dundo")).toHaveCount(0);
+
+  // Marcar sigue funcionando con el resto
+  const other = t.locator(".dplan input").first();
+  await other.check();
+  await expect(t.locator(".stat").nth(3).locator(".stat-v")).toContainText(`1/${total - 1}`);
+
+  // El resumen copiado (mismas acciones que el PDF local) no incluye el ítem eliminado
+  await t.locator('[data-act="copy"]').click();
+  await expect(page.locator("#copyTa")).toHaveValue(/ACCIÓN/);
+  expect(await page.locator("#copyTa").inputValue()).not.toContain(text);
+  expect(errors).toEqual([]);
+});

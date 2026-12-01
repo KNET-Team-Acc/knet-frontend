@@ -89,6 +89,14 @@ body.is-app .team-sec { margin-top: 24px !important; }
 .dcheck { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .dcheck input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--emerald); flex: none; }
 .dcheck input:checked + span { text-decoration: line-through; color: var(--muted); }
+/* Ítem del plan con «Eliminar» (knet-frontend#73): la casilla ocupa el ancho, la papelera queda a la derecha */
+.dplan { display: flex; gap: 8px; align-items: flex-start; }
+.dplan .dcheck { flex: 1; min-width: 0; }
+.dplan-del { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; margin: -5px -6px -5px 0; border-radius: 10px; color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; opacity: .7; transition: color .2s, background .2s, border-color .2s, opacity .2s; }
+.dplan-del svg { width: 16px; height: 16px; }
+.dplan:hover .dplan-del, .dplan-del:focus-visible { opacity: 1; }
+.dplan-del:hover, .dplan-del:focus-visible { color: #F87171; background: rgba(248,113,113,.1); border-color: rgba(248,113,113,.35); }
+.dundo { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; border-style: dashed; color: var(--muted); font-size: 13.5px; }
 .pill-btn svg, .btn-sm svg { width: 16px; height: 16px; }
 .pill-btn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .mcp-bar { height: 6px; border-radius: 99px; background: rgba(var(--w-rgb),.08); overflow: hidden; }

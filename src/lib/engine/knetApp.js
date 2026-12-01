@@ -187,7 +187,7 @@ export function bootKnetApp() {
 
   /* ---- Estado ---- */
   const esc = (x) => String(x).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const fresh = (ind = "tech") => ({ connected: false, ind, xp: 0, done: [], connections: [], attended: [], actions: {}, scopes: { profile: true, industry: true, interests: true, network: true }, dossierAt: null, extra: [], chat: [], graph: false, events: [MAIN_EV], mv1: true, mv2: true, sel: {}, avatar: null, profile: null, requests: {}, coffees: {}, dms: {}, qrConn: [], frames: [], frame: null, items: [], gf: null, exp: null, notifs: [], notifDue: [], soonSeeded: false, graphRole: null, graphSee: null, graphSecond: false });
+  const fresh = (ind = "tech") => ({ connected: false, ind, xp: 0, done: [], connections: [], attended: [], actions: {}, actionsGone: {}, scopes: { profile: true, industry: true, interests: true, network: true }, dossierAt: null, extra: [], chat: [], graph: false, events: [MAIN_EV], mv1: true, mv2: true, sel: {}, avatar: null, profile: null, requests: {}, coffees: {}, dms: {}, qrConn: [], frames: [], frame: null, items: [], gf: null, exp: null, notifs: [], notifDue: [], soonSeeded: false, graphRole: null, graphSee: null, graphSecond: false });
   let A = fresh();
   try { const raw = localStorage.getItem(KEY); if (raw) { const o = JSON.parse(raw); if (o && IND[o.ind]) A = Object.assign(fresh(o.ind), o); } } catch (e) {}
   if (A.connected && PERSONAS[A.ind] === undefined) A = fresh();
@@ -321,7 +321,7 @@ export function bootKnetApp() {
     (A.outbox || []).forEach(op => remapOp(op, x => x === from ? to : x));
     Object.values(A.groupM || {}).forEach(g => { if (g && g.with === from) g.with = to; });
     (A.myEvents || []).forEach(ev => { mv(ev.invites); mv(ev.dueInv); });
-    if (A.actions) ["f-", "cafe-"].forEach(p => { if (Object.prototype.hasOwnProperty.call(A.actions, p + from)) { if (!(p + to in A.actions)) A.actions[p + to] = A.actions[p + from]; delete A.actions[p + from]; } });
+    [A.actions, A.actionsGone].forEach(m => { if (m) ["f-", "cafe-"].forEach(p => { if (Object.prototype.hasOwnProperty.call(m, p + from)) { if (!(p + to in m)) m[p + to] = m[p + from]; delete m[p + from]; } }); });
     if (A.people && A.people[from]) { A.people[to] = { ...A.people[from], ...(A.people[to] || {}) }; delete A.people[from]; }
     if (connIndex && connIndex.has(from)) { if (!connIndex.has(to)) connIndex.set(to, connIndex.get(from)); connIndex.delete(from); }
     try { if (dmFor === from) dmFor = to; if (connAsk === from) connAsk = to; if (graphSel === from) graphSel = to; } catch (e) { /* aún arrancando */ }
@@ -371,7 +371,9 @@ export function bootKnetApp() {
     (A.outbox || []).forEach(op => remapOp(op, K));
     Object.values(A.groupM || {}).forEach(g => { if (g && g.with) g.with = K(g.with); });
     (A.myEvents || []).forEach(ev => { if (ev.invites) ev.invites = remap(ev.invites); if (ev.dueInv) ev.dueInv = remap(ev.dueInv); });
-    if (A.actions) A.actions = Object.fromEntries(Object.entries(A.actions).map(([id, v]) => { const m = /^(f-|cafe-)([\s\S]+)$/.exec(id); return [m ? m[1] + K(m[2]) : id, v]; }));
+    const rekeyActs = (o) => Object.fromEntries(Object.entries(o).map(([id, v]) => { const m = /^(f-|cafe-)([\s\S]+)$/.exec(id); return [m ? m[1] + K(m[2]) : id, v]; }));
+    if (A.actions) A.actions = rekeyActs(A.actions);
+    if (A.actionsGone) A.actionsGone = rekeyActs(A.actionsGone);
     A.idv = 1;
     try { localStorage.setItem(KEY, JSON.stringify(A)); } catch (e) {}
   }
@@ -1137,7 +1139,10 @@ export function bootKnetApp() {
     (sess || A.attended.map(id => sessionById(id)).filter(Boolean)).forEach(s => { const x = s.insight; if (!seen.has(x)) { seen.add(x); out.push({ text: x, src: `${s.ttl} · ${evById(s.ev).city}, Día ${s.day + 1}` }); } });
     A.extra.forEach(x => { if (!seen.has(x)) { seen.add(x); out.push({ text: x, src: "AI Concierge" }); } });
     return out; };
-  const actions = () => ACTIONS[A.ind].map((x, i) => ({ id: A.ind + "-a" + i, text: x }))
+  /* Plan de 30 días. A.actionsGone = ítems que la persona eliminó (knet-frontend#73): no salen en la pestaña, el
+     contador, el resumen copiado ni el PDF local. Se guarda en local como A.actions. */
+  const actions = () => allActions().filter(a => !(A.actionsGone && A.actionsGone[a.id]));
+  const allActions = () => ACTIONS[A.ind].map((x, i) => ({ id: A.ind + "-a" + i, text: x }))
     .concat(A.connections.map(n => ({ id: "f-" + n, text: `Agendar seguimiento con ${nm(n)} (semana 1)` })))
     .concat(Object.entries(A.coffees || {}).filter(([, c]) => c.status === "accepted").map(([n, c]) => ({ id: "cafe-" + n, text: `Café de 15 min con ${nm(n)} · ${c.slot}` })))
     .concat(A.events.map(id => { const ev = EVENTS.find(e => e.id === id); return { id: "ev-" + id, text: `Asistir a ${ev.name}, ${ev.city} (${ev.date})` }; }));
@@ -2195,7 +2200,25 @@ export function bootKnetApp() {
       people: A.connections.map(n => { const m = matchOf(n), q = qrPerson(n);
         return m ? { n, act: "person", name: m[1], small: `${m[2]} · ver perfil` }
           : { n, act: "chat", name: nm(n), small: `${q ? `${q.role} · por QR en ${q.lugar}, ${q.hora}` : ""} · chatear` }; }),
-      plan: acts.map(a => ({ id: a.id, text: a.text, checked: !!A.actions[a.id] })) };
+      plan: acts.map(a => ({ id: a.id, text: a.text, checked: !!A.actions[a.id], delLabel: t("dos.del").replace("{0}", a.text) })),
+      planEmpty: acts.length ? "" : t("dos.planEmpty"),
+      undo: actUndo && A.actionsGone && A.actionsGone[actUndo.id] ? { id: actUndo.id, text: t("dos.gone").replace("{0}", actUndo.text), btn: t("dos.undo") } : null };
+  }
+  /* Eliminar / deshacer un ítem del plan (knet-frontend#73). actUndo = el último eliminado (solo en memoria): la
+     columna muestra «Deshacer» en su lugar hasta la siguiente eliminación o recarga. El foco pasa al botón que queda. */
+  let actUndo = null;
+  function deleteAction(id) {
+    const a = actions().find(x => x.id === id); if (!a) return;
+    A.actionsGone = A.actionsGone || {}; A.actionsGone[id] = true;
+    actUndo = { id, text: a.text, checked: !!A.actions[id] }; delete A.actions[id];
+    save(); renderTab(false);
+    const u = $('#appPanel [data-act="actundo"]'); if (u) u.focus();
+  }
+  function undoDeleteAction(id) {
+    if (!actUndo || actUndo.id !== id || !A.actionsGone) return;
+    delete A.actionsGone[id]; if (actUndo.checked) A.actions[id] = true; actUndo = null;
+    save(); renderTab(false);
+    const d = $(`#appPanel [data-act="actdel"][data-v="${CSS.escape(id)}"]`); if (d) d.focus();
   }
   const summaryText = () => {
     const p = PERSONAS[A.ind], d = IND[A.ind], L = [];
@@ -5237,6 +5260,8 @@ export function bootKnetApp() {
       } finally { genBusy = false; }
       return; }
     if (a === "dospdf") { downloadDossier(); return; }
+    if (a === "actdel") { deleteAction(v); return; }
+    if (a === "actundo") { undoDeleteAction(v); return; }
     if (a === "copy") { const txt = summaryText();
       // Portapapeles bloqueado: el texto se muestra en #copyFallback (lo pinta DossierTab) para copiarlo a mano
       const fallback = () => { copyFb = txt; renderTab(false); const ta = $("#copyTa"); if (ta) { ta.focus(); ta.select(); } };
