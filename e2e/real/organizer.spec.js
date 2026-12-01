@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
+import { checkinByScan } from "../support/camera.js";
 import { signUpViaUi, goTab, dismissOverlays } from "../support/ui.js";
 import { deleteTestAccount } from "../support/real-cleanup.js";
 
@@ -123,7 +124,7 @@ test("admin real: crea y publica un evento, y como asistente lo usa", async ({ p
   await page.locator('#appPanel select[data-evsel="main"]').selectOption(id);
   const agenda = page.locator("#agendaCard");
   await expect(agenda).toContainText("Agenda oficial");
-  await agenda.locator(`[data-act="attend"][data-v="${id}:0:0"]`).click();
+  await checkinByScan(page, agenda.locator(`[data-act="attend"][data-v="${id}:0:0"]`));
   await expect.poll(async () => ((await apiCall(page, "GET", `/api/me/checkins?eventId=${id}`)).json?.checkins || []).length).toBe(1);
 
   expect(problems).toEqual([]);

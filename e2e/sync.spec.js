@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkinByScan } from "./support/camera.js";
 import { installMockApi, seedSession, engineState, goOnline } from "./support/mock-api.js";
 import { goTab } from "./support/ui.js";
 
@@ -50,9 +51,7 @@ test("offline: las acciones se encolan en A.outbox y se reenvían en orden", asy
   const m1 = await page.locator('[data-act="complete"]').nth(0).getAttribute("data-v");
   await page.locator('[data-act="complete"]').nth(0).click();
   await goTab(page, "agenda");
-  const attend = page.locator('[data-act="attend"]').first();
-  const ses = await attend.getAttribute("data-v");
-  await attend.click();
+  const ses = await checkinByScan(page, page.locator('[data-act="attend"]').first());
   await goTab(page, "quests");
   const m2 = await page.locator('[data-act="complete"]').nth(0).getAttribute("data-v");
   await page.locator('[data-act="complete"]').nth(0).click();

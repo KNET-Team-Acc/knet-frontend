@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkinByScan } from "../support/camera.js";
 import { signUpViaUi, goTab, dismissOverlays } from "../support/ui.js";
 import { deleteTestAccount } from "../support/real-cleanup.js";
 
@@ -52,7 +53,7 @@ test("catálogo real: los 4 eventos del backend y la inscripción en cada uno", 
   await page.locator('#appPanel select[data-evsel="main"]').selectOption("edu");
   await expect(page.locator("#agendaCard")).toContainText("Edutechnia 2027");
   await expect(page.locator("#appPanel [data-ai-note]")).toContainText("Recomendación orientativa");
-  await page.locator('#agendaCard [data-act="attend"]').first().click();
+  await checkinByScan(page, page.locator('#agendaCard [data-act="attend"]').first());
   await expect.poll(async () => ((await apiGet(page, "/api/me/checkins?eventId=edu")).json?.checkins || []).length).toBe(1);
   await page.locator('#appPanel select[data-evsel="main"]').selectOption("ais");
   await expect(page.locator("#agendaCard")).toContainText("AI Summit Colombia 2027");

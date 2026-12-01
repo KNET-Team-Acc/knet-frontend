@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkinByScan } from "./support/camera.js";
 import { installMockApi, seedSession, engineState } from "./support/mock-api.js";
 
 /** Espera a que termine el sync inicial (GET /api/me/connections es una de sus lecturas) */
@@ -153,7 +154,7 @@ test("admin: crea un evento completo, lo guarda como borrador, lo publica y los 
   await expect(agenda).toContainText("Agenda oficial");
   await expect(agenda).toContainText("Gobierno de datos en la práctica");
   await expect(agenda).toContainText("Con Laura Gómez");
-  await agenda.locator(`[data-act="attend"][data-v="${ev.id}:0:0"]`).click();
+  await checkinByScan(page, agenda.locator(`[data-act="attend"][data-v="${ev.id}:0:0"]`));
   await expect.poll(() => api.checkins.has(`${ev.id}:0:0`)).toBe(true);
 
   // Misión del evento en «Misiones»

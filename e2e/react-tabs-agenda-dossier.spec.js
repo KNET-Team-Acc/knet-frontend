@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { checkinByScan } from "./support/camera.js";
 import { installMockApi, seedSession, engineState } from "./support/mock-api.js";
 
 /* «Agenda» y «Dossier» como componentes React (knet-frontend#54). El motor publica la vista y atiende las acciones,
@@ -26,7 +27,7 @@ test("Agenda (React): días con foco, check-in y controles del resumen", async (
     await days.nth(0).click();
   }
   const first = t.locator(".agenda-item").first(), id = await first.getAttribute("data-ses");
-  await first.locator('[data-act="attend"]').click();
+  await checkinByScan(page, first.locator('[data-act="attend"]'));
   await expect(first).toHaveClass(/is-done/);
   await expect(first.locator(".chip-emerald")).toHaveText("Asististe · +40 XP");
   await expect(first.locator("[data-sumend]")).toBeVisible(); // controles del resumen (HTML del motor)
