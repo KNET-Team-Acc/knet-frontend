@@ -304,6 +304,8 @@ export const api = {
     // Inscritos (paginados) y calificaciones de un evento (knet-backend#27)
     listRegistrations: (id, { limit = 50, offset = 0 } = {}) => request("GET", `/api/admin/events/${enc(id)}/registrations?limit=${limit}&offset=${offset}`),
     surveys: (id, { limit = 100, offset = 0 } = {}) => request("GET", `/api/admin/events/${enc(id)}/surveys?limit=${limit}&offset=${offset}`),
+    // QR firmado y estático de cada charla para imprimir (knet-backend#44, knet-frontend#107); catálogo → 409 catalog_event
+    checkinCodes: (id) => request("GET", `/api/admin/events/${enc(id)}/checkin-codes`),
   },
 };
 

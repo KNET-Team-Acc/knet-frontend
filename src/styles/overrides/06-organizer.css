@@ -158,3 +158,35 @@
   .org-steps { gap: 4px; }
   .org-cover-row { gap: 10px; }
 }
+
+/* ---- QR de check-in de cada charla (knet-frontend#107) ---- */
+.org-msg.is-warn { color: var(--t-amber, #F5B44A); background: rgba(245,180,74,.08); border: 1px solid rgba(245,180,74,.35); }
+.org-qr-count { display: inline-flex; align-items: center; gap: 6px; }
+.org-qr-count svg { width: 16px; height: 16px; flex: none; }
+.org-qr-day { margin-top: 14px; }
+.org-qr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; margin-top: 8px; }
+.org-qr-item { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; align-items: start; padding: 12px; border: 1px solid var(--line-strong); border-radius: 14px; }
+.org-qr-img { background: #fff; border-radius: 10px; padding: 4px; line-height: 0; }
+.org-qr-img svg { width: 100%; height: auto; display: block; }
+.org-qr-info { display: grid; gap: 6px; min-width: 0; }
+.org-qr-t { line-height: 1.3; overflow-wrap: anywhere; }
+.org-qr-code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; opacity: .75; overflow-wrap: anywhere; }
+@media (max-width: 420px) { .org-qr-item { grid-template-columns: 1fr; } .org-qr-img { max-width: 200px; } }
+
+/* Carteles para imprimir: solo existen mientras se imprime (#orgPrint, body.org-printing) */
+#orgPrint { display: none; }
+@media print {
+  @page { size: A4 portrait; margin: 14mm; }
+  body.org-printing > *:not(#orgPrint), body.org-printing::before, body.org-printing::after { display: none !important; }
+  body.org-printing { background: #fff !important; color: #000 !important; }
+  body.org-printing #orgPrint { display: block; }
+  .org-poster { break-after: page; page-break-after: always; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6mm; color: #000; font-family: Arial, Helvetica, sans-serif; }
+  .org-poster:last-child { break-after: auto; page-break-after: auto; }
+  .org-poster-k { font-size: 12pt; letter-spacing: .08em; text-transform: uppercase; margin: 0; }
+  .org-poster-t { font-size: 28pt; line-height: 1.15; margin: 0; }
+  .org-poster-m { font-size: 14pt; margin: 0; }
+  .org-poster-qr { width: 120mm; height: 120mm; }
+  .org-poster-qr svg { width: 100%; height: 100%; }
+  .org-poster-how { font-size: 14pt; max-width: 150mm; margin: 0; }
+  .org-poster-c { font-family: "Courier New", monospace; font-size: 10pt; margin: 0; }
+}
