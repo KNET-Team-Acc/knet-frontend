@@ -7,7 +7,7 @@ import TabHead from "./TabHead";
 /**
  * Pestaña «Dossier» como componente React (knet-frontend#54). La vista la calcula dossierView() del motor.
  * Acciones en el motor por delegación en #appPanel: data-act="gen|dospdf|copy|goto|person|chat", el selector de evento
- * y día, y las casillas del plan de 30 días (change en [data-action]). #copyFallback muestra el texto para copiar a
+ * y día, las casillas del plan de 30 días (change en [data-action]) y eliminar/deshacer un ítem del plan (actdel/actundo). #copyFallback muestra el texto para copiar a
  * mano cuando el navegador bloquea el portapapeles (copyText).
  */
 const Act = ({ act, v = "", cls = "pill-btn", children }) => <button type="button" className={cls} data-act={act} data-v={v}>{children}</button>;
@@ -33,15 +33,19 @@ function PlanCheck({ item }) {
   const ref = useRef(null);
   useLayoutEffect(() => { if (ref.current) ref.current.checked = item.checked; }, [item.checked]);
   return (
-    <label className="ditem dcheck" htmlFor={`da-${item.id}`}>
-      <input ref={ref} type="checkbox" id={`da-${item.id}`} data-action={item.id} defaultChecked={item.checked} />
-      <span>{item.text}</span>
-    </label>
+    <div className="ditem dplan">
+      <label className="dcheck" htmlFor={`da-${item.id}`}>
+        <input ref={ref} type="checkbox" id={`da-${item.id}`} data-action={item.id} defaultChecked={item.checked} />
+        <span>{item.text}</span>
+      </label>
+      {/* Eliminar (knet-frontend#73): lo atiende el motor (data-act="actdel") y ofrece «Deshacer» */}
+      <button type="button" className="dplan-del" data-act="actdel" data-v={item.id} aria-label={item.delLabel} title={item.delLabel}><Icon name="trash" /></button>
+    </div>
   );
 }
 
 export default function DossierTab({ view }) {
-  const { head, bar, name, sub, scope, generated, when, copyText, stats, ai, events, insights, people, plan } = view;
+  const { head, bar, name, sub, scope, generated, when, copyText, stats, ai, events, insights, people, plan, planEmpty, undo } = view;
   return (
     <>
       <TabHead head={head} />
@@ -94,6 +98,13 @@ export default function DossierTab({ view }) {
           </Col>
           <Col k="accion" icon="bolt" title="Acción" sub="Plan de 30 días">
             {plan.map((a) => <PlanCheck key={a.id} item={a} />)}
+            {planEmpty ? <div className="dempty">{planEmpty}</div> : null}
+            {undo ? (
+              <div className="ditem dundo" role="status">
+                <span>{undo.text}</span>
+                <Act act="actundo" v={undo.id} cls="pill-btn"><Icon name="undo" />{undo.btn}</Act>
+              </div>
+            ) : null}
           </Col>
         </div>
       </div>

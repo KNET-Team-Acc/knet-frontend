@@ -367,6 +367,16 @@ const LB_EN = {
 Object.assign(I18N.es, LB_ES);
 Object.assign(I18N.en, LB_EN);
 
+/* Dossier › Acción: eliminar ítems del plan de 30 días con «Deshacer» (dos.*, knet-frontend#73) */
+Object.assign(I18N.es, {
+  "dos.del": "Eliminar del plan: {0}", "dos.gone": "Eliminaste «{0}»", "dos.undo": "Deshacer",
+  "dos.planEmpty": "Tu plan de 30 días está vacío. Conecta con personas o inscríbete a eventos para sumar acciones.",
+});
+Object.assign(I18N.en, {
+  "dos.del": "Remove from plan: {0}", "dos.gone": "You removed “{0}”", "dos.undo": "Undo",
+  "dos.planEmpty": "Your 30-day plan is empty. Connect with people or register for events to add actions.",
+});
+
 /* Foto de perfil en lugar del avatar (ph.*): paso «Foto» del editor de avatar (knet-frontend#40) */
 const PH_ES = {
   "ph.alt": "¿Prefieres que te vean con tu foto?", "ph.open": "Usar una foto",
