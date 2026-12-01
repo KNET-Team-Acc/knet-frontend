@@ -33,6 +33,8 @@ import qrcode from "qrcode-generator";
 import { createOrganizer } from "@/lib/engine/organizer.js";
 import { CHECKIN_REJECTS, matchCheckin, readCheckin } from "@/lib/engine/checkin-code.js";
 import { PHOTO_SIDE, PHOTO_MAX, PHOTO_ACCEPT, PHOTO_DATA, photoFileError, squareCrop } from "@/lib/engine/photo-rules.js";
+import { personAffinity, missionAffinity, rankDistinct, groupProgress, overlap } from "@/lib/engine/affinity.js";
+import { simAff, simRank } from "@/lib/landing/simulator.js";
 
 /**
  * Arranca KNET sobre el DOM renderizado por React. Llamar una sola vez.
@@ -379,18 +381,30 @@ export function bootKnetApp() {
     A.idv = 1;
     try { localStorage.setItem(KEY, JSON.stringify(A)); } catch (e) {}
   }
-  /* Matches = contactos que devuelve la API. Sin afinidad del servidor se estima por intereses en común.
-     Fila: [iniciales, nombre, cargo, afinidad, por qué, clave] (m[5] = c:<contactId>) */
+  /* Matches = contactos que devuelve la API. La afinidad (m[3]) no es la fija del catálogo: la calcula rescoreMatches()
+     con tus datos y los de la persona (knet-frontend#70). Fila: [iniciales, nombre, cargo, afinidad, por qué, clave] (m[5] = c:<contactId>) */
   function adoptContact(c, ind = A.ind) {
     if (!c || !c.name || c.userId || !IND[ind]) return; // los usuarios reales van por qrConn (adoptRealPeer)
-    const mine = (PERSONAS[ind] || {}).interests || [], ints = Array.isArray(c.interests) ? c.interests : [];
-    const aff = Number.isFinite(c.affinity) ? c.affinity : Math.min(95, 50 + ints.filter(t => mine.includes(t)).length * 15);
+    const ints = Array.isArray(c.interests) ? c.interests : [];
     const key = personKey({ contactId: c.id, name: c.name });
+    MATCH_INFO[key] = { int: ints, likes: Array.isArray(c.likes) ? c.likes : [], goal: c.goal || "" };
+    const aff = Math.round(personAffinity(meAff(ind), { key, ind: c.industry || ind, interests: ints, likes: MATCH_INFO[key].likes, goal: c.goal, headline: c.headline }).raw);
     const row = [c.initials || initialsOf(c.name), c.name, c.headline || "", aff, c.matchReason || "Comparte temas con tu perfil", key];
     const list = IND[ind].matches, i = list.findIndex(m => m[5] === key);
     if (i >= 0) list[i] = row; else list.push(row);
-    MATCH_INFO[key] = { int: ints, likes: Array.isArray(c.likes) ? c.likes : [], goal: c.goal || "" };
     rememberPerson(key, { name: c.name, headline: c.headline, initials: c.initials, contactId: c.id, interests: ints });
+  }
+  /* Tu perfil y el de otra persona para la fórmula de afinidad (src/lib/engine/affinity.js) */
+  function meAff(ind = A.ind) { const p = PERSONAS[ind] || {}; return { key: A.accountId || "local", ind, interests: p.interests || [], seniority: p.seniority || "" }; }
+  function peerAff(k) {
+    const m = matchOf(k), info = MATCH_INFO[k] || {}, p = (A.people || {})[k] || {};
+    return { key: k, name: nm(k), ind: m ? A.ind : null, interests: info.int && info.int.length ? info.int : p.interests || [], likes: info.likes || [], goal: info.goal || "", headline: m ? m[2] : p.headline || "" };
+  }
+  /* Afinidad de tus matches con tu perfil actual: cambia si editas tus intereses; porcentajes distintos dentro de la lista */
+  function rescoreMatches() {
+    const d = IND[A.ind]; if (!d || !d.matches.length) return;
+    const me = meAff(), sc = rankDistinct(d.matches.map(m => personAffinity(me, peerAff(m[5])).raw));
+    d.matches.forEach((m, i) => { m[3] = sc[i]; });
   }
   /* Quita las fichas de personas que ya no aparecen en ningún sitio (son datos de otras personas: lo justo) */
   function prunePeople() {
@@ -406,6 +420,7 @@ export function bootKnetApp() {
   function setContacts(ind, contacts, persist = true) {
     if (!IND[ind] || !Array.isArray(contacts)) return;
     IND[ind].matches = []; contacts.forEach(c => adoptContact(c, ind));
+    if (ind === A.ind) rescoreMatches();
     if (persist) A.cat = { ...(A.cat || {}), [ind]: contacts.slice(0, 60) };
   }
   const profileFromPersona = (ind) => ({ name: BASE_P[ind].name, role: BASE_ROLE[ind], company: BASE_P[ind].company, seniority: BASE_P[ind].seniority, interests: BASE_P[ind].interests.slice(), location: BASE_P[ind].location, src: Object.fromEntries(P_FIELDS.map(f => [f, "mcp"])) });
@@ -1012,6 +1027,7 @@ export function bootKnetApp() {
           connIndex = indexConnections(cn.connections);
           if (ct) setContacts(A.ind, ct.contacts);
           (cn.connections || []).forEach(c => { if (c.contact && !c.contact.userId) adoptContact(c.contact); });
+          rescoreMatches();
           resolveLegacy(cn.connections); // estado guardado por nombre → clave real (u:/c:<id>)
           // Fichas al día (nombre, cargo) de quienes ya están en tu red o en tus solicitudes: un cambio de nombre no rompe nada
           (cn.connections || []).forEach(c => { const k = c.contact && personKey(c.contact); if (k && (isConn(k) || reqOf(k) || inboundOf(k) || qrPerson(k))) rememberContact(c.contact); });
@@ -1517,13 +1533,23 @@ export function bootKnetApp() {
   function gmCandidates(g) {
     // Primero tus conexiones y después los matches con los que aún no conectas: con una sola conexión también hay
     // «Otra sugerencia» (antes, con alguna conexión, los matches dejaban de contar y con una sola no había más)
-    const d = IND[A.ind], mine = PERSONAS[A.ind].interests, pool = uniq(A.connections.concat(d.matches.map(m => m[5])));
-    return pool.map(n => { const m = matchOf(n), info = MATCH_INFO[n] || { int: [] }, name = nm(n);
-      const shared = info.int.filter(t => g.tags.includes(t) || mine.includes(t));
-      const fit = info.int.filter(t => g.tags.includes(t));
-      return { n, name, initials: m ? m[0] : name.split(" ").map(w => w[0]).join("").slice(0, 2), role: m ? m[2] : (connInfo(n).role), aff: m ? m[3] : 70, shared, fit, conn: isConn(n),
-        score: (m ? m[3] : 70) + fit.length * 9 + shared.length * 3, why: fit.length ? `Comparte el tema de la misión: ${fit.slice(0, 2).join(" y ")}` : shared.length ? `Tienen en común ${shared.slice(0, 2).join(" y ")}` : m ? m[4] : "Ya forma parte de tu red" }; })
-      .sort((a, b) => (b.conn - a.conn) || (b.score - a.score));
+    // Afinidad para ESTA misión (knet-frontend#70): la de la persona contigo (su match o, si no es match, la fórmula con
+    // sus datos) + los temas de la misión que comparte; porcentajes distintos entre las sugerencias de la misión
+    const d = IND[A.ind], me = meAff(), mine = me.interests, pool = uniq(A.connections.concat(d.matches.map(m => m[5])));
+    const rows = pool.map(n => { const m = matchOf(n), peer = peerAff(n), name = nm(n);
+      const base = m ? m[3] : personAffinity(me, peer).raw, ma = missionAffinity(base, peer, me, g);
+      const shared = peer.interests.filter(t => g.tags.includes(t) || overlap([t], mine).length), fit = ma.fit;
+      return { n, name, initials: m ? m[0] : name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase(), role: m ? m[2] : (connInfo(n).role), raw: ma.raw, shared, fit, conn: isConn(n),
+        why: fit.length ? `Comparte el tema de la misión: ${fit.slice(0, 2).join(" y ")}` : shared.length ? `Tienen en común ${shared.slice(0, 2).join(" y ")}` : m ? m[4] : "Ya forma parte de tu red" }; });
+    rankDistinct(rows.map(r => r.raw)).forEach((s, i) => { rows[i].aff = s; });
+    return rows.sort((a, b) => (b.conn - a.conn) || (b.aff - a.aff));
+  }
+  /* Tu compañero confirma su parte (simulado, como la aceptación): la misión queda completa y suma la XP */
+  function gmPeerDone(id) {
+    const st = groupState(), x = st[id], g = GROUP_M.find(y => y.id === id);
+    if (!g || !x || x.status !== "active" || !(x.doneBy || []).includes("me") || (x.due || 0) > Date.now()) return;
+    const n = x.with;
+    award(() => { st[id] = { with: n, status: "done", at: Date.now(), doneBy: ["me", n] }; }, g.xp, `Misión grupal completada con ${nm(n)}`, "users");
   }
   panel.addEventListener("click", (e) => {
     const b = e.target.closest("[data-gm]"); if (!b) return;
@@ -1534,7 +1560,10 @@ export function bootKnetApp() {
       toast(`<b>Invitación enviada a ${esc(nm(n))}</b><div class="text-[13px] text-mute">${g.title}</div>`, "users"); refresh();
       setTimeout(() => { const x = groupState()[id]; if (x && x.status === "invited" && x.with === n) { x.status = "active"; save(); notify("conn", `${nm(n)} aceptó la misión grupal`, g.title); toast(`<b>${esc(nm(n))} aceptó la misión</b><div class="text-[13px] text-mute">${g.title}</div>`, "users"); refresh(); } }, 5100); return; }
     if (k === "cancel") { delete st[id]; save(); refresh(); return; }
-    if (k === "done") { const n = st[id].with; award(() => { st[id] = { with: n, status: "done", at: Date.now() }; }, g.xp, `Misión grupal completada con ${nm(n)}`, "users"); return; }
+    // Completar = marcas tu parte (1 de 2 miembros); la misión se cierra cuando tu compañero confirma la suya
+    if (k === "done") { const x = st[id]; if (!x || x.status !== "active") return;
+      x.doneBy = uniq([...(x.doneBy || []), "me"]); x.due = Date.now() + 5000; save(); refresh();
+      setTimeout(() => gmPeerDone(id), 5100); return; }
   });
 
   /* ---- Misión especial: experiencia presencial (arte, cocina, deporte) ---- */
@@ -1632,12 +1661,18 @@ export function bootKnetApp() {
     let changed = false;
     Object.values(st).forEach(x => { if (x.status === "invited" && x.due <= now) { x.status = "active"; changed = true; } });
     if (changed) save();
+    // Tu parte ya estaba marcada y venció la espera (p. ej. al recargar): tu compañero confirma ahora
+    Object.entries(st).forEach(([id, x]) => { if (x.status === "active" && (x.doneBy || []).includes("me") && x.due <= now) setTimeout(() => gmPeerDone(id), 0); });
     const groups = { done: Object.values(st).filter(x => x.status === "done").length, total: GROUP_M.length, noConn: !A.connections.length,
       items: GROUP_M.map(g => { const x = st[g.id] || {}, cands = gmCandidates(g), alt = (x.alt || 0) % Math.max(1, cands.length), c = x.with ? cands.find(k => k.n === x.with) || cands[alt] : cands[alt];
         if (!c) return null;
-        const withName = x.with ? nm(x.with) : "";
+        const withName = x.with ? nm(x.with) : "", pr = groupProgress(x, g.goal);
+        // Avance real (knet-frontend#70): miembros que completaron / objetivo de la misión
+        const progress = { ...pr, label: t("gm.progress").replace("{0}", pr.done).replace("{1}", pr.goal), aria: t("gm.progressAria").replace("{0}", g.title) };
         return { id: g.id, ico: g.ico, sub: g.sub, xp: g.xp, title: g.title, status: x.status || null, withName, withFirst: first(withName), other: cands.length > 1, hasWith: !!x.with,
-          cand: { n: c.n, name: c.name, first: first(c.name), initials: c.initials, aff: c.aff, role: c.role, why: c.why, conn: !!c.conn, pending: !c.conn && isPending(c.n), hue: hashStr(c.n) % 360 } }; }).filter(Boolean) };
+          mineDone: x.status === "active" && (x.doneBy || []).includes("me"), waitPeer: t("gm.waitPeer").replace("{0}", first(withName)), progress,
+          cand: { n: c.n, name: c.name, first: first(c.name), initials: c.initials, aff: c.aff, role: c.role, why: c.why, conn: !!c.conn, pending: !c.conn && isPending(c.n), av: avData(c.n, c.initials),
+            affLabel: t("gm.affAria").replace("{0}", c.aff) } }; }).filter(Boolean) };
     return { head: headView("quests"), level, badges: { got: badgeNames().length, total: bs.length, items: bs.map(x => ({ n: x.n, ok: !!x.ok, i: x.i, got: x.got, need: x.need })) },
       missions, exp, board: board_, groups };
   }
@@ -2237,7 +2272,12 @@ export function bootKnetApp() {
   };
 
   /* ---- 05 · Próximos eventos (Colombia) ---- */
-  function evAffinity(ev) { const p = PERSONAS[A.ind]; const overlap = ev.tags.filter(x => p.interests.includes(x)); const ind = ev.ind.includes(A.ind); return { score: Math.min(97, 52 + overlap.length * 14 + (ind ? 12 : 0)), overlap, ind }; }
+  /* Afinidad con un evento (knet-frontend#70): la misma fórmula del simulador (simAff) con tus intereses e industria reales;
+     los eventos abiertos se ordenan con simRank, que da a cada uno un porcentaje distinto (mapa, lista y ficha coinciden) */
+  function evAffinity(ev) {
+    const prof = { ind: A.ind, interests: PERSONAS[A.ind].interests }, r = simRank(EVENTS, prof).find(x => x.ev.id === ev.id), a = r ? r.a : simAff(ev, prof);
+    return { score: r ? r.a.score : Math.round(a.raw), overlap: a.overlap, ind: a.inInd };
+  }
   let selEvent = null;
   function tabEventos() {
     const p = PERSONAS[A.ind], d = IND[A.ind];
@@ -4230,7 +4270,7 @@ export function bootKnetApp() {
   onApiEvent("session-changed", (d) => { const u = d ? d.userId : null; if (u !== orgUid) { orgUid = u; org.reset(); } }); // otra cuenta (no un refresh del token)
   panel.addEventListener("click", (e) => { const b = e.target.closest("[data-meview]"); if (b && meView !== b.dataset.meview) { meView = b.dataset.meview; if (meView === "creator") org.open(); renderTab(true); const nb = panel.querySelector(`[data-meview="${meView}"]`); if (nb) nb.focus({ preventScroll: true }); } });
   function renderTab(animate) {
-    cancelAnimationFrame(graphRaf); adminRoute();
+    cancelAnimationFrame(graphRaf); adminRoute(); rescoreMatches(); // afinidad con tu perfil actual (knet-frontend#70)
     if (isReactTab()) { engineHost.innerHTML = ""; publishView({ tab: curTab, seq: animate ? ++reactSeq : reactSeq, animate: !!animate, ...REACT_VIEWS[curTab]() }); }
     else { publishView(null); engineHost.innerHTML = `<div class="${animate ? "reveal-in" : ""}">${tabHead(curTab)}${VIEWS[curTab]()}</div>`; }
     const log = $("#chatLog"); if (log) log.scrollTop = log.scrollHeight;

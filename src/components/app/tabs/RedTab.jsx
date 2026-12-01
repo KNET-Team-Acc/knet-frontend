@@ -1,6 +1,7 @@
 import Icon from "@/components/ui/Icon";
 import EngineHtml from "./EngineHtml";
 import TabHead from "./TabHead";
+import { AvProf } from "./PeerFace";
 
 /**
  * Pestaña «Mi red» como componente React (knet-frontend#54). La vista la calcula redView() del motor.
@@ -16,22 +17,7 @@ import TabHead from "./TabHead";
  * Se conservan #networkCard, #qrCard, #connsCard, #matchesCard y #attendeesCard (enlaces internos y E2E).
  */
 
-/* Cara de la persona (knet-frontend#68): foto subida › avatar de su cuenta (SVG del motor) › iniciales */
-const faceCls = (av) => (av.photo ? " has-photo" : av.avatarHTML ? " has-photo has-avatar" : "") + (av.frame ? ` av-frame frame-${av.frame}` : ""); // marco equipado
-function Face({ av }) {
-  if (av.photo) return <img className="peer-photo" src={av.photo} alt="" decoding="async" loading="lazy" />;
-  if (av.avatarHTML) return <EngineHtml html={av.avatarHTML} />;
-  return av.initials;
-}
-
-/* Avatar que abre el perfil de la persona */
-function AvProf({ av, cls, style }) {
-  return (
-    <button type="button" className={`${cls}${faceCls(av)} av-prof`} data-avprof={av.n} aria-label={av.label} title={av.label} style={style}>
-      <Face av={av} />
-    </button>
-  );
-}
+/* Cara de la persona (foto › avatar › iniciales) y avatar que abre su perfil: ./PeerFace.jsx */
 
 function Conns({ conns }) {
   const { items } = conns;

@@ -41,10 +41,11 @@ export const FRAMES = [
     { id: "vip", name: "Marco VIP Speaker", xp: 1000, desc: "Aro dorado con estrella de ponente." }
   ];
 
+/** Misiones grupales. goal = miembros que deben completarla (tú + tu compañero); el avance = miembros que completaron / goal */
 export const GROUP_M = [
-    { id: "g1", ico: "compass", title: "Dúo explorador: visiten juntos 2 stands de IA", sub: "En pareja · 30 min", xp: 150, tags: ["Agentes de IA", "MCP", "RAG", "Gemelos digitales", "IA explicable", "Observabilidad"] },
-    { id: "g2", ico: "coffee", title: "Café de ideas: compartan un aprendizaje del keynote", sub: "En pareja · 15 min", xp: 120, tags: ["Escalar IA", "Métricas de valor", "Gestión del cambio", "Datos", "Evaluación de modelos"] },
-    { id: "g3", ico: "bulb", title: "Reto de co-creación: propongan un caso de uso para su industria", sub: "En equipo · 45 min", xp: 200, tags: ["Open Finance", "Riesgo crediticio", "Transición energética", "Mantenimiento predictivo", "Plataformas internas", "Startups"] }
+    { id: "g1", ico: "compass", title: "Dúo explorador: visiten juntos 2 stands de IA", sub: "En pareja · 30 min", xp: 150, goal: 2, tags: ["Agentes de IA", "MCP", "RAG", "Gemelos digitales", "IA explicable", "Observabilidad"] },
+    { id: "g2", ico: "coffee", title: "Café de ideas: compartan un aprendizaje del keynote", sub: "En pareja · 15 min", xp: 120, goal: 2, tags:["Escalar IA", "Métricas de valor", "Gestión del cambio", "Datos", "Evaluación de modelos"] },
+    { id: "g3", ico: "bulb", title: "Reto de co-creación: propongan un caso de uso para su industria", sub: "En equipo · 45 min", xp: 200, goal: 2, tags: ["Open Finance", "Riesgo crediticio", "Transición energética", "Mantenimiento predictivo", "Plataformas internas", "Startups"] }
   ];
 
 /** Experiencias presenciales (arte, cocina, deporte…): las publica el organizador de cada evento. Ninguno las ha publicado aún. */

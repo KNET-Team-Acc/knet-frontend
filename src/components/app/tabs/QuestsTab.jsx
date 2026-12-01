@@ -1,6 +1,7 @@
 import Icon from "@/components/ui/Icon";
 import EngineHtml from "./EngineHtml";
 import TabHead from "./TabHead";
+import { AvProf } from "./PeerFace";
 
 /**
  * Pestaña «Misiones» como componente React (knet-frontend#22). La vista la calcula questsView() del motor.
@@ -236,12 +237,25 @@ function Experiences({ exp }) {
   );
 }
 
+/* Avance real de la misión grupal (knet-frontend#70): miembros que completaron / objetivo, 0–100 % */
+function GroupProgress({ p }) {
+  return (
+    <div className="gm-prog" data-pct={p.pct}>
+      <div className="gm-prog-top"><span>{p.label}</span><b className="tabular">{`${p.pct}%`}</b></div>
+      <div className="scorebar" role="progressbar" aria-label={p.aria} aria-valuemin={0} aria-valuemax={100} aria-valuenow={p.pct} aria-valuetext={`${p.pct}%`}>
+        <span style={{ width: `${p.pct}%`, transition: "width .5s ease" }} />
+      </div>
+    </div>
+  );
+}
+
 function GroupMission({ g }) {
   const c = g.cand, other = g.other ? <button type="button" className="btn btn-ghost btn-sm" data-gm="next" data-v={g.id}><Icon name="shuffle" />Otra sugerencia</button> : null;
   const status = g.status === "done" ? <span className="chip chip-emerald"><Icon name="check" />{`Completada con ${g.withFirst}`}</span>
+    : g.mineDone ? <span className="chip chip-cyan gm-wait"><Icon name="clock" />{g.waitPeer}</span>
     : g.status === "active" ? <span className="chip chip-cyan"><Icon name="users" />{`En curso con ${g.withFirst}`}</span>
     : g.status === "invited" ? <span className="chip"><Icon name="clock" />{`Esperando a ${g.withFirst}…`}</span> : null;
-  const actions = g.status === "done" ? null
+  const actions = g.status === "done" || g.mineDone ? null
     : g.status === "active" ? <button type="button" className="btn btn-emerald btn-sm" data-gm="done" data-v={g.id}><Icon name="check" />{`Marcar completada · +${g.xp} XP`}</button>
     : g.status === "invited" ? <button type="button" className="btn btn-ghost btn-sm" data-gm="cancel" data-v={g.id}>Cancelar invitación</button>
     : c.conn ? <><button type="button" className="btn btn-primary btn-sm" data-gm="invite" data-v={g.id} data-n={c.n}><Icon name="users" />{`Invitar a ${c.first}`}</button>{other}</>
@@ -255,13 +269,14 @@ function GroupMission({ g }) {
       </div>
       <h3 className="gm2-title">{g.title}</h3>
       {status ? <div>{status}</div> : null}
+      <GroupProgress p={g.progress} />
       {g.status === "done" ? <p className="gm2-done"><Icon name="trophy" />{`Misión cumplida. Sumaste +${g.xp} XP con ${g.withName}.`}</p> : (
         <div className="gm-sug">
           <span className="gm-k">{g.hasWith ? "Tu compañero" : c.conn ? "Mejor conexión para esta misión" : "Te sugerimos conectar con"}</span>
           <div className="gm-p">
-            <span className="gf-av" style={{ "--h": c.hue }}>{c.initials}</span>
+            <AvProf av={c.av} cls="gf-av" style={{ "--h": c.av.hue }} />
             <div className="min-w-0">
-              <div className="gm-name"><span>{c.name}</span><span className="gf-aff">{`${c.aff}%`}</span></div>
+              <div className="gm-name"><span>{c.name}</span><span className="gf-aff tabular" data-aff={c.aff} title={c.affLabel}>{`${c.aff}%`}</span></div>
               <div className="gm-role">{c.role}</div>
             </div>
           </div>
