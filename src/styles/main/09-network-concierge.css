@@ -101,10 +101,16 @@
 /* ---- AI Concierge: burbujas, escribiendo, citas y sugerencias ---- */
 .msg { display: flex; align-items: flex-end; gap: 8px; max-width: 100%; }
 .msg-me { flex-direction: row-reverse; }
-.msg-av { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: 10.5px; font-weight: 700; }
-.msg-ai .msg-av { background: rgba(161,0,255,.18); color: var(--accent-soft); }
-.msg-ai .msg-av svg { width: 15px; height: 15px; }
-.msg-me .msg-av { background: rgba(var(--w-rgb), .1); color: var(--fg); }
+/* Avatares del chat (knet-frontend#72): el usuario con su foto, avatar o iniciales; el Concierge con su personaje */
+.msg-av { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; }
+.msg-av > svg, .msg-av > img, .msg-av > .team-avatar { width: 100% !important; height: 100% !important; display: block; border-radius: 50%; }
+.msg-av-me { box-shadow: 0 0 0 2px rgba(var(--w-rgb), .12); }
+.msg-av-me > .team-avatar { display: grid; place-items: center; font-size: 11px !important; font-weight: 700; }
+.msg-av-bot { box-shadow: 0 0 0 2px rgba(161,0,255,.35), 0 6px 16px -6px rgba(161,0,255,.8); }
+.kbot-eyes { animation: kbBlink 4.8s infinite; transform-origin: 32px 32px; }
+.kbot.is-thinking .kbot-spark { animation: kbSpark 1.2s ease-in-out infinite; transform-origin: 32px 11px; }
+@keyframes kbBlink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes kbSpark { 50% { transform: scale(.7) rotate(45deg); opacity: .7; } }
 .msg .bubble { max-width: min(85%, 60ch); overflow-wrap: anywhere; }
 .msg-me .bubble.me { margin-left: 0; }
 .msg .typing { padding: 12px 14px; }
@@ -134,4 +140,4 @@
   .concierge-card .chat-form { position: sticky; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 2; padding: 6px; margin: 0 -6px; border-radius: 14px; background: var(--bg, #0b0814); }
   .msg .bubble { max-width: 88%; }
 }
-@media (prefers-reduced-motion: reduce) { .msg .typing span { animation: none; } .chat-log[aria-busy="true"] { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { .msg .typing span, .kbot-eyes, .kbot-spark { animation: none !important; } .chat-log[aria-busy="true"] { scroll-behavior: auto; } }

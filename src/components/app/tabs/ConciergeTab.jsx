@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import Icon from "@/components/ui/Icon";
 import TabHead from "./TabHead";
+import ConciergeBot from "./ConciergeBot";
 import { P } from "@/data/icons.js";
 
 /**
@@ -9,6 +10,8 @@ import { P } from "@/data/icons.js";
  * la respuesta. Las acciones siguen en el motor por delegación en #appPanel: el envío de #chatForm, data-act="ask"
  * (sugerencias), data-act="agses" (sesiones citadas) y los botones de las respuestas del Concierge local.
  * Se conservan #chatLog, #chatPills, #chatForm, #chatIn y #typing.
+ * Avatares (knet-frontend#72): el usuario con su cara (meFace = foto › avatar › iniciales, HTML del motor) y el
+ * Concierge con su personaje (ConciergeBot).
  */
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const arrow = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P.arrow}"/></svg>`;
@@ -24,7 +27,7 @@ function bubbleHtml(m, text) {
 }
 
 export default function ConciergeTab({ view }) {
-  const { head, messages, pills, typing, myInitials, text } = view;
+  const { head, messages, pills, typing, meFace, text } = view;
   const logRef = useRef(null);
   // El último mensaje (o «escribiendo…») siempre a la vista
   useLayoutEffect(() => { const el = logRef.current; if (el) el.scrollTop = el.scrollHeight; }, [messages.length, typing]);
@@ -40,13 +43,15 @@ export default function ConciergeTab({ view }) {
           <div className="chat-log" id="chatLog" ref={logRef} aria-live="polite" aria-label={text.log} aria-busy={typing ? "true" : undefined}>
             {messages.map((m, i) => (
               <div key={i} className={`msg ${m.me ? "msg-me" : "msg-ai"}`}>
-                <span className="msg-av" aria-hidden="true">{m.me ? myInitials : <Icon name="bot" />}</span>
+                {m.me
+                  ? <span className="msg-av msg-av-me" aria-hidden="true" dangerouslySetInnerHTML={{ __html: meFace }} />
+                  : <span className="msg-av msg-av-bot" aria-hidden="true"><ConciergeBot /></span>}
                 <div className={`bubble ${m.me ? "me" : "ai"}`} dangerouslySetInnerHTML={{ __html: bubbleHtml(m, text) }} />
               </div>
             ))}
             {typing ? (
               <div className="msg msg-ai" id="typing">
-                <span className="msg-av" aria-hidden="true"><Icon name="bot" /></span>
+                <span className="msg-av msg-av-bot" aria-hidden="true"><ConciergeBot thinking /></span>
                 <div className="bubble ai typing" role="status"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /><span className="sr-only">{text.typing}</span></div>
               </div>
             ) : null}
