@@ -119,9 +119,10 @@ export function mergeNotifs(local, server, { max = 40, partial = false } = {}) {
  * copias de los del servidor: se reemplazan por la versión del servidor (o se quitan si allí ya no están).
  * Los locales sin `sid` (saludo, respuestas del Concierge local sin conexión) se conservan. Orden por `at`.
  * toLocal(m) convierte un mensaje del servidor al formato de A.chat ({ who, html, src? }).
+ * skip(m) (opcional) descarta mensajes del servidor (p. ej. los de una conversación borrada con «Nueva conversación»).
  */
-export function mergeChat(local, server, toLocal, max = 40) {
-  const srv = (server || []).filter((m) => m && m.id != null && (m.role === "user" || m.role === "assistant"));
+export function mergeChat(local, server, toLocal, max = 40, skip = null) {
+  const srv = (server || []).filter((m) => m && m.id != null && (m.role === "user" || m.role === "assistant") && !(skip && skip(m)));
   const kept = (local || []).filter((m) => m.sid == null);
   const fromSrv = srv.map((m, i) => ({ ...toLocal(m), sid: m.id, at: Date.parse(m.at) || 0, ord: i }));
   return kept.map((m, i) => ({ ...m, ord: -1000 + i })).concat(fromSrv)

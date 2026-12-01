@@ -48,6 +48,10 @@ export async function installMockApi(page, opts = {}) {
     notifs: (opts.notifications || []).map((n) => ({ ...n })),
     rewards: (opts.rewards || []).map((r) => ({ ...r })), // [{ kind: "frame" | "item", id }]
     chat: (opts.chat || []).map((m) => ({ ...m })),
+    // opts.aiChat(body, state) → { reply, sources? } simula la IA del Concierge con contexto real (sin él: 503, respuesta local)
+    aiChat: opts.aiChat || null,
+    aiBodies: [],               // cuerpos recibidos en POST /api/ai/chat (historial enviado, evento…)
+    chatDeletes: [],            // eventId de cada DELETE /api/me/concierge (null = sin parámetro)
     mail: [],                  // { kind: "forgot" | "reset" | "verify", value }
     missions: new Map(),     // code → xp
     checkins: new Set(),
@@ -452,6 +456,21 @@ export async function installMockApi(page, opts = {}) {
     }
     if (path === "/api/me/dossiers" && method === "GET") return json(200, { dossiers: [] });
     if (path.startsWith("/api/me/dossiers/") && method === "POST") return json(201, { dossier: { content: body } });
+    if (path === "/api/me/concierge" && method === "DELETE") {
+      const ev = url.searchParams.has("eventId") ? url.searchParams.get("eventId") || "" : null;
+      state.chatDeletes.push(ev);
+      const before = state.chat.length;
+      state.chat = ev === null ? [] : state.chat.filter((m) => (m.eventId ?? "") !== ev);
+      return json(200, { deleted: before - state.chat.length });
+    }
+    if (path === "/api/ai/chat" && method === "POST" && state.aiChat) {
+      state.aiBodies.push(body);
+      const r = state.aiChat(body, state);
+      const at = new Date().toISOString(), eventId = body.eventId ?? null, id = (state.chatSeq = (state.chatSeq || 1000) + 2);
+      state.chat.push({ id, role: "user", content: body.message, sources: [], eventId, at },
+        { id: id + 1, role: "assistant", content: r.reply, sources: r.sources || [], eventId, at });
+      return json(200, { reply: r.reply, sources: r.sources || [], eventId, messageIds: { user: id, assistant: id + 1 } });
+    }
     if (path.startsWith("/api/ai/")) return json(503, { error: "ai_unavailable", message: "Sin IA en las pruebas" });
 
     return json(404, { error: "not_found", message: `Mock sin ${method} ${path}` });
