@@ -17,12 +17,18 @@ export default function AppView() {
           {" "}
           <nav className="app-tabs" aria-label="Secciones de KNET" id="appTabs" />
           {" "}
-          <button type="button" className="side-tour" id="tourBtn">
+          <button type="button" className="side-tour" id="tourBtn" data-tour-open>
             <i className="ico" data-i="compass" />
             <span>Tour guiado por KNET</span>
           </button>
         </aside>
         <section id="appPanel" className="app-panel" tabIndex="-1">
+          {/* Móvil y tablet (< 1024 px): el tour va en el flujo del panel, antes del encabezado de la pestaña, y no
+              dentro del menú pegajoso (.app-side), donde se montaba sobre la insignia y el título. Ver 05-app-polish.css */}
+          <button type="button" className="side-tour side-tour-m" id="tourBtnM" data-tour-open>
+            <i className="ico" data-i="compass" />
+            <span>Tour guiado por KNET</span>
+          </button>
           <div id="engineTab" />
           <ReactTab />
         </section>

@@ -1229,7 +1229,7 @@ export function bootKnetApp() {
     $$(".cta-connect-lbl").forEach(e => e.textContent = ctaL);
     if (A.connected) { const p = PERSONAS[A.ind];
       chip.innerHTML = `${A.avatar || myPhoto() ? `<span class="chip-av${frameCls()}">${myFace(32)}</span>` : `<span class="avatar" style="width:32px;height:32px;font-size:12px;background:linear-gradient(135deg,#A100FF,#7500C0)">${p.initials}</span>`}<span class="uc-txt"><b>${first(p.name)}</b><span class="mono tabular">${isAdminMode() ? esc(t("adm.badge")) : `Nv ${lvl()} · ${fmt(A.xp)} XP`}</span></span>`; }
-    { const tb = $("#tourBtn"); if (tb) tb.hidden = isAdminMode(); }
+    $$("[data-tour-open]").forEach(tb => { tb.hidden = isAdminMode(); }); // #tourBtn (menú lateral) y #tourBtnM (móvil)
   }
   /* Tarjeta compacta del asistente (barra lateral) y cabecera de cada pestaña */
   const meAvatar = (size) => `<span class="me-av${frameCls()}">${myFace(size)}</span>`;
@@ -4432,7 +4432,7 @@ export function bootKnetApp() {
     if (i >= 1 && i <= TOUR.length) { showTab(TOUR[i - 1][0]); setTimeout(tourPlace, 120); setTimeout(tourPlace, 450); }
     tourRender();
   }
-  function tourClose() { if (!tourEl) return; A.tourSeen = true; save(); tourEl.remove(); tourEl = null; tourI = -1; document.removeEventListener("keydown", tourKey, true); window.removeEventListener("resize", tourPlace); window.removeEventListener("scroll", tourPlace, true); const b = document.getElementById("tourBtn"); if (b) b.focus({ preventScroll: true }); }
+  function tourClose() { if (!tourEl) return; A.tourSeen = true; save(); tourEl.remove(); tourEl = null; tourI = -1; document.removeEventListener("keydown", tourKey, true); window.removeEventListener("resize", tourPlace); window.removeEventListener("scroll", tourPlace, true); const b = $$("[data-tour-open]").find(x => x.offsetParent); if (b) b.focus({ preventScroll: true }); } // el botón visible
   function tourKey(e) { if (!tourEl) return; if (e.key === "Escape") { e.preventDefault(); tourClose(); } else if (e.key === "ArrowRight" && tourI <= TOUR.length) { e.preventDefault(); tourGo(tourI + 1); } else if (e.key === "ArrowLeft" && tourI > 1 && tourI <= TOUR.length) { e.preventDefault(); tourGo(tourI - 1); } }
   function startTour(fromStart) {
     if (!A.connected || isAdminMode()) return; if (tourEl) tourClose();
@@ -4445,7 +4445,7 @@ export function bootKnetApp() {
     tourGo(fromStart ? 1 : 0);
   }
   function offerTourWhenIdle() { let n = 0; const tick = () => { if (A.tourSeen || tourEl || ++n > 120 || isAdminMode()) return; const open = document.querySelector(".modal:not([hidden])"); if (inApp && !open) { setTimeout(() => { if (!document.querySelector(".modal:not([hidden])") && !tourEl && !A.tourSeen) startTour(false); else setTimeout(tick, 700); }, 600); return; } setTimeout(tick, 700); }; setTimeout(tick, 1500); }
-  document.getElementById("tourBtn").addEventListener("click", () => startTour(false));
+  $$("[data-tour-open]").forEach(b => b.addEventListener("click", () => startTour(false))); // menú lateral y móvil
   function showLanding(anchor) {
     const was = inApp; inApp = false; applyView(); setHash(anchor || "top");
     if (!was) return;

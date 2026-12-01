@@ -27,6 +27,7 @@ html.theme-light .chip { color: var(--muted); }
 html.theme-light .chip-accent { color: #5A0094; background: rgba(161,0,255,.1); }
 html.theme-light .border-white\/10 { border-color: var(--line); }
 html.theme-light .app-side .app-tabs, html.theme-light .side-toggle { background: #FBF9F4; }
+@media (max-width: 1023px) { html.theme-light .side-tour-m { background: #FBF9F4; } html.theme-light .side-tour-m:hover { background: #F1E6FF; } }
 html.theme-light .app-side .app-tab[aria-current="page"], html.theme-light .app-tab[aria-current="page"] { color: #fff; }
 html.theme-light .app-side .app-tab[aria-current="page"] { box-shadow: inset 4px 0 0 #0A0710; }
 html.theme-light .side-me, html.theme-light .th-me-wrap { background: #FBF9F4; }
