@@ -606,6 +606,13 @@ body.is-app .motto { margin-top: 16px; }
 .gm2 .gm-actions { margin-top: auto; display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; }
 .gm2 .gm-actions .btn { width: 100%; justify-content: center; white-space: normal; text-align: center; line-height: 1.25; }
 .gm2 .gm-actions .chip { justify-content: center; white-space: normal; text-align: center; }
+/* Avance real de la misión grupal (knet-frontend#70) */
+.gm-prog { display: grid; gap: 6px; }
+.gm-prog-top { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--t-soft); }
+.gm-prog-top b { color: var(--t-blue); font-size: 13px; }
+.gm2.done .gm-prog .scorebar span { background: linear-gradient(90deg, var(--t-emerald), var(--cyan)); }
+.gm2 .gm-wait { white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .gm-prog .scorebar span { transition: none !important; } }
 @media (max-width: 559px) { .xp-card, .gm2 { padding: 16px; } }
 /* ===== v73 · Multievento, conexiones compactas, historial modular ===== */
 .evbar { display: grid; gap: 14px; padding: 16px; border-radius: 20px; border: 1px solid rgba(161,0,255,.35); background: linear-gradient(135deg, rgba(161,0,255,.12), rgba(61,107,255,.05)); min-width: 0; }

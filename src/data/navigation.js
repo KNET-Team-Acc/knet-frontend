@@ -377,6 +377,16 @@ const LB_EN = {
 Object.assign(I18N.es, LB_ES);
 Object.assign(I18N.en, LB_EN);
 
+/* Misiones grupales (gm.*, knet-frontend#70): avance real y afinidad de la sugerencia */
+Object.assign(I18N.es, {
+  "gm.progress": "{0} de {1} miembros completaron", "gm.progressAria": "Avance de la misión «{0}»",
+  "gm.waitPeer": "Marcaste tu parte · esperando a que {0} confirme…", "gm.affAria": "Afinidad para esta misión: {0} %",
+});
+Object.assign(I18N.en, {
+  "gm.progress": "{0} of {1} members completed", "gm.progressAria": "Progress of the “{0}” mission",
+  "gm.waitPeer": "You did your part · waiting for {0} to confirm…", "gm.affAria": "Fit for this mission: {0}%",
+});
+
 /* Dossier › Acción: eliminar ítems del plan de 30 días con «Deshacer» (dos.*, knet-frontend#73) */
 Object.assign(I18N.es, {
   "dos.del": "Eliminar del plan: {0}", "dos.gone": "Eliminaste «{0}»", "dos.undo": "Deshacer",

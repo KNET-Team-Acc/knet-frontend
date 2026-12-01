@@ -135,12 +135,24 @@ test("Misiones (React): invitar a una misión grupal, verla en curso y completar
   const title = await invite.locator("xpath=ancestor::li[contains(@class,'gm2')]").locator(".gm2-title").innerText();
   await invite.click();
   const item = card.locator(".gm2").filter({ has: page.locator(".gm2-title", { hasText: title }) });
+  const bar = item.locator('.gm-prog [role="progressbar"]');
   await expect(item).toContainText("Esperando a Diego…");
+  await expect(bar).toHaveAttribute("aria-valuenow", "0");
   await page.clock.runFor(5200); // la otra persona acepta a los 5 s (simulado)
   await expect(item).toContainText("En curso con Diego");
+  await expect(item.locator(".gm-prog")).toContainText("0 de 2 miembros completaron");
   const xp0 = (await engineState(page)).xp;
+  // knet-frontend#70: marcar tu parte = 1 de 2 miembros (50 %), sin recargar; al confirmar Diego, 100 % y la XP
   await item.locator('[data-gm="done"]').click();
+  await expect(item).toContainText("esperando a que Diego confirme");
+  await expect(bar).toHaveAttribute("aria-valuenow", "50");
+  await expect(item.locator(".gm-prog")).toContainText("1 de 2 miembros completaron");
+  await expect(item.locator('[data-gm="done"]')).toHaveCount(0);
+  expect((await engineState(page)).xp).toBe(xp0);
+  await page.clock.runFor(5200);
   await expect(item).toContainText("Completada con Diego");
+  await expect(bar).toHaveAttribute("aria-valuenow", "100");
+  await expect(item.locator(".gm-prog")).toContainText("2 de 2 miembros completaron");
   await expect.poll(async () => (await engineState(page)).xp).toBeGreaterThan(xp0);
   expect(key.startsWith("u:")).toBe(true);
 });
