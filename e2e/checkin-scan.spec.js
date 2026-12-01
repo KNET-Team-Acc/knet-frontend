@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { installMockApi, seedSession, engineState } from "./support/mock-api.js";
+import { installMockApi, seedSession, engineState, goOnline, mockCheckinToken } from "./support/mock-api.js";
 import { fakeCamera, showQr } from "./support/camera.js";
 
 /**
@@ -85,4 +85,110 @@ test("check-in: sin permiso de cámara se explica y no suma XP", async ({ page }
   const A = await engineState(page);
   expect(A.xp).toBe(before.xp);
   expect(A.attended).toEqual(before.attended);
+});
+
+/* ---- Eventos del panel: QR firmado knetc1.<evento:día:slot>.<firma> (knet-backend#44) ---- */
+const HEV = {
+  id: "o000000069", name: "Foro de Check-in 2027", city: "Bogotá", description: "Evento del panel para probar el QR firmado.", status: "published",
+  days: ["2027-06-10"], info: { tone: ["#1E1452", "#0E3A4A"], accent: "#BE82FF", lema: "Datos", para: "Equipos", formato: ["Presencial"], agenda: [], llevas: [] },
+  tags: ["Datos"], industries: ["tech"], capacity: null, regs: [], surveys: [],
+  sessions: [
+    { id: 1, code: "o000000069:0:0", eventId: "o000000069", day: 0, slot: 0, time: "09:00", kind: "Keynote", title: "Apertura con datos", room: "Auditorio", speaker: "", tag: "Datos", tags: ["Datos"] },
+    { id: 2, code: "o000000069:0:1", eventId: "o000000069", day: 0, slot: 1, time: "11:00", kind: "Panel", title: "Panel de gobierno de datos", room: "Sala Norte", speaker: "", tag: "Datos", tags: ["Datos"] },
+  ],
+};
+const S0 = `${HEV.id}:0:0`, S1 = `${HEV.id}:0:1`;
+const forged = (code) => `knetc1.${code}.${"Z".repeat(43)}`; // bien formado, firma falsa: solo el servidor lo detecta
+
+async function openHosted(page) {
+  const api = await installMockApi(page, { adminEvents: [HEV], registrations: [HEV.id] });
+  await fakeCamera(page);
+  await seedSession(page, { extra: { events: [HEV.id], sel: { main: { ev: HEV.id, day: 0 } } } });
+  await page.goto("/#agenda");
+  await waitSync(api);
+  await expect.poll(async () => ((await engineState(page)).apiEvents || []).find((e) => e.id === HEV.id)?.sessions?.length).toBe(2);
+  await expect(page.locator(`#agendaCard [data-ses="${S0}"]`)).toBeVisible();
+  return api;
+}
+
+test("evento del panel: solo el QR firmado de la charla; sin firma, de otra charla u otro evento no suman; el servidor valida antes de sumar", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const api = await openHosted(page);
+  const item = page.locator(`#agendaCard [data-ses="${S0}"]`), modal = page.locator("#m-qrscan"), msg = page.locator("#qsMsg");
+  const before = await engineState(page);
+
+  await item.locator('[data-act="attend"]').click();
+  await expect(modal).toBeVisible();
+  // Sin firma (el formato del catálogo) no vale en un evento del panel
+  await showQr(page, `knet:checkin:${S0}`);
+  await expect(msg).toContainText("necesita el QR oficial firmado");
+  // QR firmado de otra charla del mismo evento y de otro evento
+  await showQr(page, mockCheckinToken(S1));
+  await expect(msg).toContainText("Este QR es de «Panel de gobierno de datos»");
+  await showQr(page, mockCheckinToken("o000000099:0:0"));
+  await expect(msg).toContainText("Ese QR es de otro evento");
+  expect(api.log.filter((r) => r.path === "/api/me/checkins" && r.method === "POST")).toHaveLength(0);
+
+  // Firma falsa: el servidor responde invalid_checkin y no se suma nada
+  await showQr(page, forged(S0));
+  await expect(modal).toContainText("No se registró el check-in");
+  await expect(modal).toContainText("Ese QR de check-in no es válido");
+  await expect(modal).toContainText("No se sumó XP");
+  expect(api.checkinErrors).toEqual(["invalid_checkin"]);
+  let A = await engineState(page);
+  expect(A.xp).toBe(before.xp);
+  expect(A.attended).not.toContain(S0);
+
+  // El QR firmado correcto: «Intentarlo de nuevo» vuelve a abrir el escáner de la misma charla
+  await showQr(page, mockCheckinToken(S0));
+  await modal.locator('[data-qs="ckcam"]').click();
+  await expect(modal).toBeHidden();
+  await expect(item).toHaveClass(/is-done/);
+  expect(api.checkins.has(S0)).toBe(true);
+  expect(api.lastCheckinToken).toBe(mockCheckinToken(S0));
+  A = await engineState(page);
+  expect(A.attended.filter((x) => x === S0)).toHaveLength(1);
+  expect(A.xpSynced).toContain(`checkin:${S0}`); // ya la cuenta el servidor: no queda XP local pendiente
+  expect(A.xp).toBe(before.xp + 40);
+  expect(errors).toEqual([]);
+});
+
+test("evento del panel sin conexión: se suma en local con el token; si al volver la red el servidor lo rechaza, se deshace", async ({ page }) => {
+  const api = await openHosted(page);
+  const item = page.locator(`#agendaCard [data-ses="${S0}"]`);
+  const before = await engineState(page);
+
+  api.offline = true;
+  await showQr(page, forged(S0));
+  await item.locator('[data-act="attend"]').click();
+  await expect(page.locator("#m-qrscan")).toBeHidden();
+  await expect(item).toHaveClass(/is-done/);
+  let A = await engineState(page);
+  expect(A.xp).toBe(before.xp + 40);
+  expect(A.outbox.find((o) => o.t === "checkin" && o.id === S0)).toMatchObject({ token: forged(S0) });
+
+  await goOnline(page, api);
+  await expect.poll(() => api.checkinErrors).toEqual(["invalid_checkin"]);
+  await expect.poll(async () => (await engineState(page)).attended).not.toContain(S0);
+  A = await engineState(page);
+  expect(A.xp).toBe(before.xp);
+  expect(A.outbox.filter((o) => o.t === "checkin")).toHaveLength(0);
+  await expect(page.locator("#toasts")).toContainText("No se registró el check-in");
+  await expect(item).not.toHaveClass(/is-done/);
+});
+
+test("evento del panel en inglés: los mensajes del QR firmado y del rechazo del servidor salen traducidos", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("knet-lang", "en"));
+  const api = await openHosted(page);
+  const modal = page.locator("#m-qrscan");
+  await page.locator(`#agendaCard [data-ses="${S0}"] [data-act="attend"]`).click();
+  await showQr(page, `knet:checkin:${S0}`);
+  await expect(page.locator("#qsMsg")).toContainText("This talk needs its official signed QR");
+  await showQr(page, mockCheckinToken("o000000099:0:0"));
+  await expect(page.locator("#qsMsg")).toContainText("That QR belongs to another event");
+  await showQr(page, forged(S0));
+  await expect(modal).toContainText("Check-in wasn’t recorded");
+  await expect(modal).toContainText("That check-in QR isn’t valid");
+  expect(api.checkinErrors).toEqual(["invalid_checkin"]);
 });

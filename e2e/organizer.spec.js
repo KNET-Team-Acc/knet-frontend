@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { checkinByScan } from "./support/camera.js";
-import { installMockApi, seedSession, engineState } from "./support/mock-api.js";
+import { installMockApi, seedSession, engineState, MOCK_API } from "./support/mock-api.js";
 
 /** Espera a que termine el sync inicial (GET /api/me/connections es una de sus lecturas) */
 const waitSync = (api, n = 1) => expect.poll(() => api.log.filter((r) => r.path === "/api/me/connections").length).toBeGreaterThanOrEqual(n);
@@ -132,6 +132,11 @@ test("admin: crea un evento completo, lo guarda como borrador, lo publica y los 
   await expect(msg(page)).toContainText("¡Publicado!");
   expect(ev.status).toBe("published");
 
+  // QR de check-in firmado de cada charla (knet-backend#44): lo consulta el admin para imprimirlo
+  const codes = await page.evaluate(async ([base, id]) => (await fetch(`${base}/api/admin/events/${id}/checkin-codes`)).json(), [MOCK_API, ev.id]);
+  const tok = codes.sessions.find((x) => x.sessionCode === `${ev.id}:0:0`).token;
+  expect(tok.startsWith(`knetc1.${ev.id}:0:0.`) && tok.split(".")[2].length === 43).toBe(true);
+
   // Ya publicado, una cuenta de asistente (la admin no se inscribe): lo ve en Explorar (hosted: sin URL oficial) y se inscribe
   await expect.poll(async () => ((await engineState(page)).apiEvents || []).map((e) => e.id)).toContain(ev.id);
   api.user.accountRole = "attendee";
@@ -154,8 +159,9 @@ test("admin: crea un evento completo, lo guarda como borrador, lo publica y los 
   await expect(agenda).toContainText("Agenda oficial");
   await expect(agenda).toContainText("Gobierno de datos en la práctica");
   await expect(agenda).toContainText("Con Laura Gómez");
-  await checkinByScan(page, agenda.locator(`[data-act="attend"][data-v="${ev.id}:0:0"]`));
+  await checkinByScan(page, agenda.locator(`[data-act="attend"][data-v="${ev.id}:0:0"]`), { qr: tok });
   await expect.poll(() => api.checkins.has(`${ev.id}:0:0`)).toBe(true);
+  expect(api.lastCheckinToken).toBe(tok); // el token viaja a POST /api/me/checkins
 
   // Misión del evento en «Misiones»
   await page.goto("/#quests");

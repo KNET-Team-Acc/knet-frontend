@@ -224,7 +224,8 @@ export const api = {
   // Sesiones y check-ins. listSessions aún no pinta la agenda: el frontend conserva sus títulos personalizados.
   listSessions: (eventId, day = 0) => request("GET", `/api/events/${enc(eventId)}/sessions?day=${Number(day) || 0}`),
   listCheckins: (eventId) => request("GET", `/api/me/checkins${eventId ? `?eventId=${enc(eventId)}` : ""}`),
-  checkin: (sessionCode, method = "qr") => request("POST", "/api/me/checkins", { sessionCode, method }),
+  // token = QR firmado de la sala (knetc1.…, knet-backend#44): obligatorio en las charlas de los eventos del panel
+  checkin: (sessionCode, method = "qr", token = null) => request("POST", "/api/me/checkins", token ? { sessionCode, token, method } : { sessionCode, method }),
 
   // Red de contactos
   listContacts: (industry) => request("GET", `/api/contacts${industry ? `?industry=${enc(industry)}` : ""}`),

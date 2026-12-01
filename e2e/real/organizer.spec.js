@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
-import { checkinByScan } from "../support/camera.js";
+import { fakeCameraInPage, showQr } from "../support/camera.js";
 import { signUpViaUi, goTab, dismissOverlays } from "../support/ui.js";
 import { deleteTestAccount } from "../support/real-cleanup.js";
 
@@ -10,7 +10,7 @@ import { deleteTestAccount } from "../support/real-cleanup.js";
  * Panel de creador de eventos contra knet-backend (knet-frontend#21 + knet-backend#18; solo admin desde knet-frontend#65):
  * una cuenta nueva recibe el rol admin (npm run user:role del backend: no hay endpoint para darse permisos), crea un
  * evento completo y lo publica; con rol de asistente (la cuenta admin no se inscribe) se inscribe, ve la agenda
- * oficial y hace check-in; de nuevo admin, borra el evento.
+ * oficial y hace check-in escaneando el QR firmado de la charla (knet-backend#44); de nuevo admin, borra el evento.
  * Backend: KNET_BACKEND_DIR (por defecto ./backend en CI o ../knet-backend en local), con DATABASE_URL de su .env.
  */
 const API = process.env.E2E_API_URL || "http://localhost:4000";
@@ -107,6 +107,15 @@ test("admin real: crea y publica un evento, y como asistente lo usa", async ({ p
   expect(pub.event.missions.map((m) => m.title)).toEqual(["Visita el stand de datos"]);
   expect(pub.event.venue).toBeTruthy();
 
+  // QR de check-in firmado y estático de cada charla (knet-backend#44); el catálogo no tiene QR oficial
+  const codes = await apiCall(page, "GET", `/api/admin/events/${id}/checkin-codes`);
+  expect(codes.status).toBe(200);
+  const tok = codes.json.sessions.find((x) => x.sessionCode === `${id}:0:0`)?.token;
+  expect(tok && tok.startsWith(`knetc1.${id}:0:0.`)).toBe(true);
+  expect((await apiCall(page, "GET", `/api/admin/events/${id}/checkin-codes`)).json.sessions[0].token).toBe(tok); // estático: se puede imprimir
+  const cat = await apiCall(page, "GET", "/api/admin/events/and/checkin-codes");
+  expect([cat.status, cat.json?.error]).toEqual([409, "catalog_event"]);
+
   // Como asistente: inscripción, agenda oficial y check-in con el código del servidor
   setRole(email, "attendee");
   const mark = problems.length;
@@ -124,8 +133,26 @@ test("admin real: crea y publica un evento, y como asistente lo usa", async ({ p
   await page.locator('#appPanel select[data-evsel="main"]').selectOption(id);
   const agenda = page.locator("#agendaCard");
   await expect(agenda).toContainText("Agenda oficial");
-  await checkinByScan(page, agenda.locator(`[data-act="attend"][data-v="${id}:0:0"]`));
-  await expect.poll(async () => ((await apiCall(page, "GET", `/api/me/checkins?eventId=${id}`)).json?.checkins || []).length).toBe(1);
+  const checkins = async () => ((await apiCall(page, "GET", `/api/me/checkins?eventId=${id}`)).json?.checkins || []).length;
+  const modal = page.locator("#m-qrscan");
+  await fakeCameraInPage(page);
+  await agenda.locator(`[data-act="attend"][data-v="${id}:0:0"]`).click();
+  // Sin firma (el código predecible) no vale: lo frena la app antes de llamar al servidor
+  await showQr(page, `knet:checkin:${id}:0:0`);
+  await expect(page.locator("#qsMsg")).toContainText("necesita el QR oficial firmado");
+  // Firma falsa: la rechaza el servidor (400 invalid_checkin) y no se suma XP
+  const mark2 = problems.length;
+  await showQr(page, `knetc1.${id}:0:0.${"Z".repeat(43)}`);
+  await expect(modal).toContainText("No se registró el check-in");
+  await expect(modal).toContainText("Ese QR de check-in no es válido");
+  problems.splice(mark2, problems.length - mark2, ...problems.slice(mark2).filter((p) => !/status of 400/.test(p))); // ese 400 es el esperado
+  expect(await checkins()).toBe(0);
+  // El QR firmado de la charla (el que imprime el admin): check-in con +40 XP del servidor
+  await showQr(page, tok);
+  await modal.locator('[data-qs="ckcam"]').click();
+  await expect(modal).toBeHidden();
+  await expect.poll(checkins).toBe(1);
+  await expect(agenda.locator(`[data-ses="${id}:0:0"]`)).toHaveClass(/is-done/);
 
   expect(problems).toEqual([]);
 
