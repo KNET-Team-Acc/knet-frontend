@@ -6,28 +6,39 @@ const waitSync = (api, n = 1) => expect.poll(() => api.log.filter((r) => r.path 
 const card = (page) => page.locator("#orgCard");
 const msg = (page) => card(page).locator(".org-msg");
 
-test("sin rol de organizador no hay panel de creador y «Crear un evento» sigue siendo una propuesta local", async ({ page }) => {
-  const api = await installMockApi(page);
-  await seedSession(page);
-  await page.goto("/#miseventos");
-  await waitSync(api);
-  await expect(page.locator(".me-seg .me-seg-b").first()).toBeVisible();
-  await expect(page.locator("#orgTab")).toHaveCount(0);
-  await page.goto("/#creador");
-  await expect(page.locator("#orgCard")).toHaveCount(0);
-  await page.locator('#appPanel [data-ne="new"]:visible').first().click();
-  await expect(page.locator("#m-newev")).toBeVisible();
-  expect(api.log.some((r) => r.path.startsWith("/api/admin"))).toBe(false);
-});
+/* knet-frontend#65: crear eventos es solo de la cuenta admin. Asistente y organizer: sin botones ni panel, y #creador
+   lleva a «Mis inscripciones». */
+for (const role of ["attendee", "organizer"]) {
+  test(`${role}: no ve ningún botón para crear eventos ni puede abrir el panel de creador por URL`, async ({ page }) => {
+    const api = await installMockApi(page, { user: { accountRole: role } });
+    await seedSession(page);
+    await page.goto("/#miseventos");
+    await waitSync(api);
+    await expect(page.locator(".me-seg .me-seg-b").first()).toBeVisible();
+    await expect(page.locator("#orgTab")).toHaveCount(0);
+    await expect(page.locator("#myEventsCard")).toHaveCount(0);
+    await expect(page.locator("#appPanel")).not.toContainText(/Crear un evento|Eventos que creaste|eventos que creaste/);
+    await expect(page.locator('#appPanel [data-ne], #appPanel [data-org="new"]')).toHaveCount(0);
+    await expect(page.locator("#m-newev")).toHaveCount(0);
 
-test("organizador: crea un evento completo, lo guarda como borrador, lo publica y los asistentes ven agenda, misiones y recinto", async ({ page }) => {
-  const api = await installMockApi(page, { user: { accountRole: "organizer" } });
+    await page.goto("/#creador");
+    await expect(page.locator("#orgCard")).toHaveCount(0);
+    await expect(page).toHaveURL(/#miseventos$/);
+    await expect(page.locator('[data-meview="mine"]')).toHaveAttribute("aria-selected", "true");
+    await page.locator("#invTab").click(); // Invitaciones: solo cafés, sin eventos propios
+    await expect(page.locator("#invitesCard")).not.toContainText(/Tus eventos aprobados|Invitar a mi red/);
+    expect(api.log.some((r) => r.path.startsWith("/api/admin"))).toBe(false);
+  });
+}
+
+test("admin: crea un evento completo, lo guarda como borrador, lo publica y los asistentes ven agenda, misiones y recinto", async ({ page }) => {
+  const api = await installMockApi(page, { user: { accountRole: "admin" } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await seedSession(page);
   await page.goto("/#miseventos");
   await waitSync(api);
-  await expect.poll(async () => (await engineState(page)).accountRole).toBe("organizer");
+  await expect.poll(async () => (await engineState(page)).accountRole).toBe("admin");
 
   await page.locator("#orgTab").click();
   await expect(card(page)).toContainText("Aún no has creado eventos");
@@ -120,9 +131,13 @@ test("organizador: crea un evento completo, lo guarda como borrador, lo publica 
   await expect(msg(page)).toContainText("¡Publicado!");
   expect(ev.status).toBe("published");
 
-  // El evento aparece en Explorar (hosted: sin URL oficial) y el asistente se inscribe
+  // Ya publicado, una cuenta de asistente (la admin no se inscribe): lo ve en Explorar (hosted: sin URL oficial) y se inscribe
   await expect.poll(async () => ((await engineState(page)).apiEvents || []).map((e) => e.id)).toContain(ev.id);
-  await card(page).locator('[data-org="explore"]').click();
+  api.user.accountRole = "attendee";
+  await page.reload();
+  await expect.poll(async () => (await engineState(page)).accountRole).toBe("attendee");
+  await page.goto("/#miseventos");
+  await page.locator('[data-meview="explore"]').click();
   await expect(page.locator(`#ev-${ev.id}`)).toContainText("Summit de Datos del Pacífico 2027");
   await expect(page.locator(`#ev-${ev.id}`)).toContainText("Publicado en KNET");
   await page.locator(`#appPanel [data-act="evsave"][data-v="${ev.id}"]`).first().click();
@@ -154,7 +169,7 @@ test("organizador: crea un evento completo, lo guarda como borrador, lo publica 
 });
 
 test("un 403 de la API se explica con un mensaje claro y el panel desaparece", async ({ page }) => {
-  const api = await installMockApi(page, { user: { accountRole: "organizer" } });
+  const api = await installMockApi(page, { user: { accountRole: "admin" } });
   await seedSession(page);
   await page.goto("/#miseventos");
   await waitSync(api);
@@ -168,18 +183,18 @@ test("un 403 de la API se explica con un mensaje claro y el panel desaparece", a
   await f1.locator('[name="tags"]').fill("Datos");
   await f1.locator('[name="ind"][value="tech"]').check();
   await f1.locator('button[type="submit"]').click();
-  await expect(page.locator(".toast").last()).toContainText("Tu cuenta no tiene permisos de organizador");
+  await expect(page.locator(".toast").last()).toContainText("Solo la cuenta admin puede crear y gestionar eventos");
   await expect(page.locator("#orgTab")).toHaveCount(0);
   await expect(page.locator("#orgCard")).toHaveCount(0);
 });
 
 test("textos del panel en inglés", async ({ page }) => {
-  const api = await installMockApi(page, { user: { accountRole: "organizer" } });
+  const api = await installMockApi(page, { user: { accountRole: "admin" } });
   await seedSession(page);
   await page.addInitScript(() => localStorage.setItem("knet-lang", "en"));
   await page.goto("/#miseventos");
   await waitSync(api);
-  await expect(page.locator("#orgTab")).toHaveText("My created events");
+  await expect(page.locator("#orgTab")).toHaveText("Events dashboard");
   await page.locator("#orgTab").click();
   await card(page).locator('[data-org="new"]').first().click();
   await card(page).locator('[data-org-form="details"] button[type="submit"]').click();
@@ -261,14 +276,4 @@ test("admin: cuenta de gestión sin funciones de asistente (solo Mi cuenta y Pan
   await expect(page.locator("#networkCard")).toHaveCount(0);
 
   expect(errors).toEqual([]);
-});
-
-test("un organizador no ve el selector de admin", async ({ page }) => {
-  const api = await installMockApi(page, { user: { accountRole: "organizer" } });
-  await seedSession(page);
-  await page.goto("/#miseventos");
-  await waitSync(api);
-  await page.locator("#orgTab").click();
-  await expect(card(page)).toBeVisible();
-  await expect(card(page).locator('[data-org="scope"]')).toHaveCount(0);
 });

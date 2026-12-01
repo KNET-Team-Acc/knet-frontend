@@ -5,9 +5,10 @@ import { test, expect } from "@playwright/test";
 import { signUpViaUi, goTab, dismissOverlays } from "../support/ui.js";
 
 /**
- * Panel de creador de eventos contra knet-backend (knet-frontend#21 + knet-backend#18): una cuenta nueva recibe el
- * rol organizer (npm run user:role del backend: no hay endpoint para darse permisos), crea un evento completo,
- * lo publica y, como asistente, se inscribe, ve la agenda oficial y hace check-in.
+ * Panel de creador de eventos contra knet-backend (knet-frontend#21 + knet-backend#18; solo admin desde knet-frontend#65):
+ * una cuenta nueva recibe el rol admin (npm run user:role del backend: no hay endpoint para darse permisos), crea un
+ * evento completo y lo publica; con rol de asistente (la cuenta admin no se inscribe) se inscribe, ve la agenda
+ * oficial y hace check-in; de nuevo admin, borra el evento.
  * Backend: KNET_BACKEND_DIR (por defecto ./backend en CI o ../knet-backend en local), con DATABASE_URL de su .env.
  */
 const API = process.env.E2E_API_URL || "http://localhost:4000";
@@ -19,7 +20,9 @@ const apiCall = async (page, method, p) => {
 };
 const engine = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("knet-demo-v1") || "null"));
 
-test("organizador real: crea, publica y usa como asistente un evento propio", async ({ page }) => {
+const setRole = (email, role) => execFileSync(process.execPath, ["scripts/set-role.js", email, role], { cwd: BACKEND, stdio: "pipe" });
+
+test("admin real: crea y publica un evento, y como asistente lo usa", async ({ page }) => {
   test.skip(!BACKEND, "Sin knet-backend local para asignar el rol (KNET_BACKEND_DIR)");
   const problems = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
@@ -31,10 +34,13 @@ test("organizador real: crea, publica y usa como asistente un evento propio", as
   await expect.poll(async () => (await engine(page))?.apiLinked).toBe(true);
   // Sin rol: /api/admin responde 403 y no hay panel
   expect((await apiCall(page, "GET", "/api/admin/events")).status).toBe(403);
-  execFileSync(process.execPath, ["scripts/set-role.js", email, "organizer"], { cwd: BACKEND, stdio: "pipe" });
+  // Una cuenta organizer tampoco tiene panel (knet-frontend#65)
+  setRole(email, "organizer");
+  expect((await apiCall(page, "GET", "/api/admin/events")).status).toBe(403);
+  setRole(email, "admin");
 
   await page.reload();
-  await expect.poll(async () => (await engine(page))?.accountRole).toBe("organizer");
+  await expect.poll(async () => (await engine(page))?.accountRole).toBe("admin");
   await goTab(page, "miseventos");
   await dismissOverlays(page, 500);
   await page.locator("#orgTab").click();
@@ -86,8 +92,16 @@ test("organizador real: crea, publica y usa como asistente un evento propio", as
   expect(pub.event.venue).toBeTruthy();
 
   // Como asistente: inscripción, agenda oficial y check-in con el código del servidor
+  setRole(email, "attendee");
+  const mark = problems.length;
+  await page.reload();
+  await expect.poll(async () => (await engine(page))?.accountRole).toBe("attendee");
+  // Al recargar, el navegador aún cree que es admin hasta el sync: el panel pide /api/admin, recibe 403 y se cierra
+  // (onRoleLost). Ese 403 es el esperado al quitarle el rol; cualquier otro problema sigue contando.
+  problems.splice(mark, problems.length - mark, ...problems.slice(mark).filter((p) => !/status of 403/.test(p)));
   await expect.poll(async () => ((await engine(page)).apiEvents || []).find((e) => e.id === id)?.sessions?.length).toBe(1);
-  await card.locator('[data-org="explore"]').click();
+  await goTab(page, "miseventos");
+  await page.locator('[data-meview="explore"]').click();
   await page.locator(`#appPanel [data-act="evsave"][data-v="${id}"]`).first().click();
   await expect.poll(async () => ((await apiCall(page, "GET", "/api/me/registrations")).json?.registrations || []).map((r) => r.eventId)).toContain(id);
   await goTab(page, "agenda");
@@ -99,7 +113,8 @@ test("organizador real: crea, publica y usa como asistente un evento propio", as
 
   expect(problems).toEqual([]);
 
-  // Limpieza: el evento y la cuenta de prueba
+  // Limpieza (de nuevo admin): el evento y la cuenta de prueba
+  setRole(email, "admin");
   expect((await apiCall(page, "DELETE", `/api/admin/events/${id}`)).status).toBe(204);
   expect((await apiCall(page, "DELETE", "/api/me")).status).toBe(200);
 });

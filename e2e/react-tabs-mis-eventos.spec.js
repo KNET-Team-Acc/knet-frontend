@@ -16,7 +16,8 @@ test("Mis eventos (React): resumen con detalle, evento activo, historial y cambi
   await expect(t.locator('.me-seg-b[data-meview="mine"]')).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#engineTab")).toBeEmpty();
   await expect(t.locator("#selEvCard .pcard-t")).toBeVisible();
-  await expect(t.locator("#myEventsCard [data-ne=\"new\"]")).toBeVisible();
+  await expect(t.locator("#myEventsCard")).toHaveCount(0); // knet-frontend#65: sin «Eventos que creaste»
+  await expect(t.locator(".ms-tile")).toHaveCount(3); // eventos activos, actividades presenciales, historial
   await expect(t.locator("#historyCard")).toBeVisible();
 
   // Tarjeta del resumen: abre su detalle con el foco en la tarjeta y se cierra
@@ -48,7 +49,7 @@ test("Mis eventos (React): Invitaciones vacías no ofrecen proponer un evento (k
   const t = page.locator('#appPanel [data-react-tab="miseventos"]');
   await t.locator("#invTab").click();
   await expect(t.locator("#invitesCard")).toBeVisible();
-  await expect(t.locator("#invitesCard .ms-empty")).toHaveText("No tienes invitaciones pendientes. Aquí verás los cafés a los que te inviten y las invitaciones que envíes a los eventos que crees.");
+  await expect(t.locator("#invitesCard .ms-empty")).toHaveText("No tienes invitaciones pendientes. Aquí verás los cafés a los que te inviten.");
   await expect(t.locator("#invitesCard [data-ne=\"new\"]")).toHaveCount(0);
   await expect(t.locator("#invTab")).toHaveAttribute("aria-label", "Invitaciones · Sin pendientes");
 });

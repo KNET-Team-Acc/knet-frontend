@@ -1,8 +1,6 @@
 import LinkedInConnectModal from "./LinkedInConnectModal";
 import SurveyModal from "./SurveyModal";
 import EventSummaryModal from "./EventSummaryModal";
-import NewEventModal from "./NewEventModal";
-import InviteModal from "./InviteModal";
 import PermissionsModal from "./PermissionsModal";
 import ConnectionsModal from "./ConnectionsModal";
 import PersonModal from "./PersonModal";
@@ -25,8 +23,6 @@ export default function Modals() {
       <LinkedInConnectModal />
       <SurveyModal />
       <EventSummaryModal />
-      <NewEventModal />
-      <InviteModal />
       <PermissionsModal />
       <ConnectionsModal />
       <PersonModal />

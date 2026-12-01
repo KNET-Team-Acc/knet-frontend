@@ -23,12 +23,12 @@ const EV = {
 async function openCreator(page, api) {
   await page.goto("/#miseventos");
   await waitSync(api);
-  await expect.poll(async () => (await engineState(page)).accountRole).toMatch(/organizer|admin/);
+  await expect.poll(async () => (await engineState(page)).accountRole).toBe("admin"); // knet-frontend#65: solo la cuenta admin gestiona eventos
   await page.locator("#orgTab").click();
 }
 
-test("organizador: ve el aforo lleno, la lista de inscritos (con CSV) y las calificaciones", async ({ page }) => {
-  const api = await installMockApi(page, { user: { accountRole: "organizer" }, adminEvents: [EV] });
+test("admin: ve el aforo lleno, la lista de inscritos (con CSV) y las calificaciones", async ({ page }) => {
+  const api = await installMockApi(page, { user: { accountRole: "admin" }, adminEvents: [EV] });
   await seedSession(page);
   await openCreator(page, api);
 
@@ -41,16 +41,11 @@ test("organizador: ve el aforo lleno, la lista de inscritos (con CSV) y las cali
   await expect(card(page).locator(".pcard-t")).toHaveText(EV.name);
   await expect(card(page).locator(".org-tr:not(.org-th)")).toHaveCount(3);
   await expect(card(page)).toContainText("1–3 de 3");
-  // El correo solo lo ve el admin (responsable de los datos): el organizador no tiene esa columna
-  await expect(card(page).locator(".org-th")).not.toContainText("Correo");
-  await expect(card(page)).not.toContainText("@knet.test");
   const [dl] = await Promise.all([page.waitForEvent("download"), card(page).locator('[data-org="csv"]').click()]);
   expect(dl.suggestedFilename()).toBe(`inscritos-${EV.id}.csv`);
   const csv = await (await dl.createReadStream()).toArray().then((c) => Buffer.concat(c).toString("utf8"));
   expect(csv.charCodeAt(0)).toBe(0xfeff); // BOM para Excel
-  expect(csv).toContain("Nombre,Cargo,Empresa,Industria,Inscripción");
-  expect(csv).toContain("Asistente 2,Analista,Acme,tech");
-  expect(csv).not.toContain("@knet.test");
+  expect(csv).toContain("Nombre,Correo,Cargo,Empresa,Industria,Inscripción");
   expect(csv).toContain(`"'=HYPERLINK(""x"")"`); // sin fórmulas inyectadas en la hoja
 
   // Calificaciones
@@ -78,8 +73,8 @@ test("admin: ve el correo de los inscritos, también en el CSV", async ({ page }
   expect(csv).toContain("Asistente 2,asistente2@knet.test,Analista,Acme,tech");
 });
 
-test("organizador: el aforo no puede quedar por debajo de los inscritos (error en su sitio sin perder lo escrito)", async ({ page }) => {
-  const api = await installMockApi(page, { user: { accountRole: "organizer" }, adminEvents: [EV] });
+test("admin: el aforo no puede quedar por debajo de los inscritos (error en su sitio sin perder lo escrito)", async ({ page }) => {
+  const api = await installMockApi(page, { user: { accountRole: "admin" }, adminEvents: [EV] });
   await seedSession(page);
   await openCreator(page, api);
   await card(page).locator(`[data-org-ev="${EV.id}"] [data-org="edit"]`).click();
@@ -101,8 +96,8 @@ test("organizador: el aforo no puede quedar por debajo de los inscritos (error e
   expect(api.admin.get(EV.id).capacity).toBeNull();
 });
 
-test("organizador: una charla con varios temas, incluido uno propio, y se ven en la agenda del asistente", async ({ page }) => {
-  const api = await installMockApi(page, { user: { accountRole: "organizer" }, adminEvents: [{ ...EV, sessions: [], regs: [] }] });
+test("admin: una charla con varios temas, incluido uno propio, y se ven en la agenda del asistente", async ({ page }) => {
+  const api = await installMockApi(page, { user: { accountRole: "admin" }, adminEvents: [{ ...EV, sessions: [], regs: [] }] });
   await seedSession(page);
   await openCreator(page, api);
   await card(page).locator(`[data-org-ev="${EV.id}"] [data-org="edit"]`).click();

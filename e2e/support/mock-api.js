@@ -217,7 +217,7 @@ export async function installMockApi(page, opts = {}) {
 
     // Panel de creador de eventos (simplificado: un solo organizador; mismas formas que knet-backend)
     if (path.startsWith("/api/admin/")) {
-      if (!["organizer", "admin"].includes(state.user.accountRole)) return json(403, { error: "forbidden_role", message: "Tu cuenta no tiene permisos de organizador de eventos" });
+      if (state.user.accountRole !== "admin") return json(403, { error: "forbidden_role", message: "Solo la cuenta admin puede crear y gestionar eventos" }); // knet-frontend#65
       const r = adminRoute(method, path, body, url.searchParams);
       return json(r[0], r[1]);
     }
