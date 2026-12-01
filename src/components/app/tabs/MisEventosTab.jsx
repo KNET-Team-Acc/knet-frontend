@@ -8,7 +8,7 @@ import TabHead from "./TabHead";
  * - Vistas en JSX: «Mis inscripciones y meetups» (mine) e «Invitaciones» (invites).
  * - Islas del motor (islandHTML, recreadas en cada publicación con renderId): el recinto 3D (lienzo de startVenue),
  *   «Explorar próximos eventos» (mapa) y el panel de creador (organizer.js repinta partes del formulario en su sitio).
- * Acciones en el motor por delegación en #appPanel: data-meview, data-mestat/mejump, data-hxf, data-ne, data-inv,
+ * Acciones en el motor por delegación en #appPanel: data-meview, data-mestat/mejump, data-hxf, data-inv,
  * data-sumopen/sumdl/svopen, data-act (evinfo, vnopen, evsave, goto) y el selector de evento y día.
  */
 const Act = ({ act, v = "", cls = "pill-btn", children, ...rest }) => <button type="button" className={cls} data-act={act} data-v={v} {...rest}>{children}</button>;
@@ -131,59 +131,6 @@ function Activities({ act }) {
   );
 }
 
-function MyEvents({ list }) {
-  return (
-    <article className="pcard ne-panel" id="myEventsCard">
-      <header className="pcard-h"><div><span className="pcard-k">Organiza tu propio evento</span><h2 className="pcard-t">Eventos que creaste</h2></div>{list.length ? <span className="chip tabular"><Icon name="calendar" />{list.length}</span> : null}</header>
-      <div className="ne-cta">
-        <span className="ne-cta-ic"><Icon name="spark" /></span>
-        <div className="min-w-0"><b>¿Tienes una idea para un meetup, taller o charla?</b><span>Propónla al equipo del Summit. Cuando la aprueben, podrás invitar a tu red.</span></div>
-        <button type="button" className="btn btn-primary btn-sm" data-ne="new"><Icon name="spark" />Crear un evento</button>
-      </div>
-      {list.length ? (
-        <div className="ne-list">
-          {list.map((ev) => (
-            <div key={ev.id} className={`ne-item ${ev.ok ? "ok" : "pend"}`}>
-              <div className="ne-date"><b>{ev.day}</b><span>{ev.month}</span></div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap gap-2 items-center">
-                  {ev.ok ? <span className="chip chip-emerald"><Icon name="check" />Aprobado</span> : <span className="chip ne-wait"><span className="ne-spin" />En revisión</span>}
-                  <span className="chip">{ev.type}</span>
-                </div>
-                <div className="font-display font-bold text-[17px] leading-snug" style={{ marginTop: 6 }}>{ev.name}</div>
-                <div className="me-meta" style={{ marginTop: 4 }}><span><Icon name="calendar" />{ev.when}</span><span><Icon name="pin" />{ev.where}</span><span><Icon name="users" />{`Cupo ${ev.cap}`}</span></div>
-                {ev.ok ? (
-                  <div className="ne-inv">
-                    {ev.invited ? (
-                      <>
-                        <span className="tabular"><b>{ev.confirmed}</b>{` confirmados · ${ev.invited} invitados`}</span>
-                        <span className="ne-avs">{ev.avs.map((a) => <span key={a.n} className={`ne-av ${a.yes ? "yes" : ""}`} title={`${a.n} · ${a.yes ? "confirmó" : "invitación enviada"}`} style={{ "--h": a.hue }}>{a.initials}</span>)}</span>
-                      </>
-                    ) : <span className="text-mute">Aún no has invitado a nadie.</span>}
-                  </div>
-                ) : <p className="ne-note"><Icon name="clock" />Te notificaremos cuando sea aprobada. Mientras tanto no se pueden enviar invitaciones.</p>}
-                <div className="me-actions" style={{ marginTop: 8 }}>
-                  {ev.ok ? (
-                    <>
-                      {ev.canInvite ? <button type="button" className="btn btn-primary btn-sm" data-ne="invite" data-v={ev.id}><Icon name="users" />Invitar a mi red</button> : null}
-                      <EngineHtml html={ev.sumHTML} />
-                    </>
-                  ) : (
-                    <>
-                      <button type="button" className="btn btn-ghost btn-sm" disabled title="Disponible cuando se apruebe"><Icon name="lock" />Invitar a mi red</button>
-                      <button type="button" className="btn btn-ghost btn-sm" data-ne="cancel" data-v={ev.id}>Cancelar solicitud</button>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </article>
-  );
-}
-
 function History({ hx }) {
   return (
     <article className="pcard" id="historyCard">
@@ -231,7 +178,6 @@ function Mine({ mine }) {
       <EvDayBar bar={mine.bar} />
       <SelEvent sel={mine.sel} />
       <Activities act={mine.activities} />
-      <MyEvents list={mine.myEvents} />
       <History hx={mine.history} />
     </div>
   );
@@ -262,19 +208,7 @@ function Invites({ inv }) {
             </ul>
           </>
         ) : null}
-        {inv.events.length ? (
-          <>
-            <h3 className="inv-h">{text.sent}</h3>
-            <ul className="ms-list">
-              {inv.events.map((e) => (
-                <Row key={e.id} icon="calendar" title={e.name} sub={e.sub}><button type="button" className="btn btn-primary btn-sm" data-ne="invite" data-v={e.id}><Icon name="users" />{text.invite}</button></Row>
-              ))}
-            </ul>
-          </>
-        ) : null}
-        {inv.recv.length || inv.events.length ? null : (
-          <p className="ms-empty">{text.empty}</p>
-        )}
+        {inv.recv.length ? null : <p className="ms-empty">{text.empty}</p>}
       </article>
     </div>
   );

@@ -1,6 +1,6 @@
 /**
  * Panel de creador de eventos (knet-frontend#21): «Mis eventos › Mis eventos creados», solo para cuentas con
- * accountRole organizer/admin. Asistente por pasos contra /api/admin/* (api.admin en src/services/api.js):
+ * accountRole admin (knet-frontend#65; antes también organizer). Asistente por pasos contra /api/admin/* (api.admin en src/services/api.js):
  *   1 Detalles · 2 Días y agenda · 3 Charlas · 4 Speakers · 5 Misiones · 6 Recinto 3D · 7 Vista previa y publicar.
  * Un admin elige entre «Mis eventos» y «Todos los eventos» (st.scope): ve y edita los de cualquier organizador; los del
  * catálogo sembrado (catalog: true) salen en solo lectura porque db:seed los reescribe en cada despliegue.

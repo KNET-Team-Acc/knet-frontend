@@ -41,6 +41,4 @@ export const EV_INFO = {
       llevas: ["Tendencias de transformación digital", "Contactos del sector TIC", "Visión de política pública y conectividad"] }
   };
 
-export const NE_TYPES = ["Meetup", "Taller práctico", "Charla", "Networking", "Panel"];
 
-export const NE_CITIES = ["Bogotá", "Medellín", "Barranquilla", "Cali", "Cartagena", "Bucaramanga", "Virtual"];

@@ -7,7 +7,7 @@ import { IND, OBJ, IND_INTERESTS, SENIORITY } from "@/data/industries.js";
 import { LEVELS, LVL_META, BADGES, XPS, ACTIONS, COMMON_M, FRAMES, GROUP_M, EXPS } from "@/data/gamification.js";
 import { INSIGHTS, STEP_C, SRC_INFO, G_ROLES, G_ROLE_API, G_ROLE_UI, G_SHAPE, G_SING, G_SUGGEST, G_WHY, HX_TYPE, TAG_IDEA, SUM_INFO } from "@/data/insights.js";
 import { SCENES, VENUES, GROUND } from "@/data/venues.js";
-import { EVENTS, EV_DAYS, MAIN_EV, EV_ALIAS, COL_OUTLINE, CO_CITIES, EV_INFO, NE_TYPES, NE_CITIES } from "@/data/events.js";
+import { EVENTS, EV_DAYS, MAIN_EV, EV_ALIAS, COL_OUTLINE, CO_CITIES, EV_INFO } from "@/data/events.js";
 
 /* Sin personas inventadas en el código:
    - PERSONAS = perfil base por industria, vacío (lo completa el usuario o su LinkedIn) con intereses sugeridos.
@@ -2720,17 +2720,14 @@ export function bootKnetApp() {
   /* Tarjetitas de "Todo lo que tienes agendado": al tocarlas muestran su detalle */
   let meStat = null;
   function meStatsData(evs, exp, cafes) {
-    const made = myEvs().filter(e => !isEnded("my:" + e.id)), hist = (A.history || []).slice().sort((a, b) => b.at - a.at);
+    const hist = (A.history || []).slice().sort((a, b) => b.at - a.at);
     const ex = exp && EXPS.find(e => e.id === A.exp.id), caf = Object.entries(A.coffees || {}).filter(([, c]) => c.status === "accepted");
-    const tiles = [["evs", evs.length, "eventos activos"], ["made", made.length, "eventos que creaste"], ["act", (ex ? 1 : 0) + cafes, "actividades presenciales"], ["hist", hist.length, "en tu historial"]]
+    const tiles = [["evs", evs.length, "eventos activos"], ["act", (ex ? 1 : 0) + cafes, "actividades presenciales"], ["hist", hist.length, "en tu historial"]]
       .map(([k, n, label]) => ({ k, n, label, on: meStat === k }));
     const row = (icon, title, sub, act) => ({ icon, title, sub, act: act || null });
     const D = {
       evs: ["Eventos activos", "Los eventos en los que estás inscrito y que aún no terminan. Elige uno en el selector de abajo para ver tu programa de cada día.", "selEvCard",
         evs.map(e => row("calendar", e.name, `${e.city} · ${e.date}`, { act: "evinfo", v: e.id, label: "Ver detalles" })), "evs"],
-      made: ["Eventos que creaste", "Los meetups, talleres o charlas que propusiste al equipo del Summit. Cuando los aprueban, puedes invitar a tu red.", "myEventsCard",
-        made.map(e => row("spark", e.name, `${e.type} · ${new Date(e.date + "T12:00:00").toLocaleDateString("es-CO", { day: "numeric", month: "short" })} · ${e.status === "approved" ? "Aprobado" : "En revisión"}`)),
-        "Todavía no has propuesto ningún evento. Puedes crear uno en la sección «Eventos que creaste»."],
       act: ["Actividades presenciales", "Las experiencias presenciales en las que te inscribiste y los cafés de networking que te aceptaron.", "actCard",
         (ex ? [row(ex.ic, ex.name, `Día ${ex.day + 1} · ${ex.time} · ${ex.where}`)] : []).concat(caf.map(([n, c]) => row("coffee", `Café con ${nm(n)}`, c.slot))),
         "No tienes actividades presenciales. Los cafés que confirmes con tus conexiones aparecerán aquí."],
@@ -2749,7 +2746,7 @@ export function bootKnetApp() {
     const evs = EVENTS.filter(e => A.events.includes(e.id) && !isEnded("ev:" + e.id));
     const exp = A.exp && !isEnded("exp:" + A.exp.id);
     const cafes = Object.values(A.coffees || {}).filter(c => c.status === "accepted").length;
-    return { stats: meStatsData(evs, exp, cafes), bar: evBarData("main"), sel: selEventData(), activities: activitiesData(), myEvents: myEventsData(), history: historyData() };
+    return { stats: meStatsData(evs, exp, cafes), bar: evBarData("main"), sel: selEventData(), activities: activitiesData(), history: historyData() };
   }
   /* ---- Encuesta de satisfacción al terminar un evento ---- */
   const SV_XP = 30;
@@ -2831,102 +2828,12 @@ export function bootKnetApp() {
   }
   panel.addEventListener("click", (e) => { const f = e.target.closest("[data-hxf]"); if (!f) return; histF = f.dataset.hxf; renderTab(false); const b = $(`[data-hxf="${histF}"]`); if (b) b.focus(); });
 
-  /* =================== Crear un evento propio: solicitud → aprobación → invitar a mi red =================== */
-  
-  
-  const NE_APPROVE_MS = 20000, NE_XP = 100;
+  /* =================== Eventos propios =================== */
+  /* Crear eventos es solo de la cuenta admin, desde el panel de creador (knet-frontend#65). Las propuestas locales de
+     antes (A.myEvents: «Crear un evento» → aprobación simulada → invitar a tu red) ya no existen; myEvs/fmtDate quedan
+     para los resúmenes de las que ya están en el historial (clave «my:»). */
   const myEvs = () => (A.myEvents ||= []);
   const fmtDate = (iso) => { try { return new Date(iso + "T12:00:00").toLocaleDateString("es-CO", { day: "numeric", month: "short", year: "numeric" }); } catch (e) { return iso; } };
-  function myEventsData() {
-    return myEvs().filter(e => !isEnded("my:" + e.id)).slice().reverse().map(ev => {
-      const ok = ev.status === "approved", inv = Object.keys(ev.invites || {}), d = new Date(ev.date + "T12:00:00");
-      return { id: ev.id, ok, type: ev.type, name: ev.name, day: d.getDate(), month: d.toLocaleDateString("es-CO", { month: "short" }),
-        when: `${fmtDate(ev.date)} · ${ev.time}`, where: `${ev.city}${ev.place ? " · " + ev.place : ""}`, cap: ev.cap,
-        invited: inv.length, confirmed: inv.filter(n => ev.invites[n] === "accepted").length,
-        avs: inv.slice(0, 6).map(n => ({ n, yes: ev.invites[n] === "accepted", hue: hashStr(n) % 360, initials: n.split(" ").map(w => w[0]).join("").slice(0, 2) })),
-        canInvite: ok && !isEnded("my:" + ev.id), sumHTML: ok ? sumCtl("my:" + ev.id) : "" }; });
-  }
-  let neAskCancel = null;
-  function renderNewEv(sent) {
-    const today = new Date(); today.setDate(today.getDate() + 7); const min = new Date().toISOString().slice(0, 10), def = today.toISOString().slice(0, 10);
-    $("#neBody").innerHTML = sent ? `
-      <div class="ne-sent"><span class="ne-sent-ic">${svg("check")}</span><h3 id="neTitle" class="font-display font-bold text-xl">¡Solicitud enviada!</h3>
-        <p class="text-[15px]" style="color:var(--t-soft)">Recibimos tu propuesta de <b>${esc(sent.name)}</b>. El equipo del Summit la revisará y <b>te notificaremos cuando sea aprobada</b>.</p>
-        <p class="text-[13px] text-mute">Cuando se apruebe, podrás invitar a personas de tu red desde Mis eventos.</p>
-        <button type="button" class="btn btn-primary" data-close>Entendido</button></div>`
-      : `<div class="mh"><div><span class="chip chip-accent">${svg("spark")}Nuevo evento</span><h3 id="neTitle" class="font-display font-bold text-xl" style="margin-top:10px">Crea tu evento</h3><p class="text-mute text-[14px]" style="margin-top:4px">Completa los datos y envía la solicitud para que la aprueben.</p></div><button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar">${svg("x")}</button></div>
-      <form id="neForm" class="ne-form" novalidate>
-        <label class="gf-f gf-wide"><span>Nombre del evento</span><input class="input" name="name" maxlength="80" placeholder="Ej.: Meetup de agentes de IA en producción" required></label>
-        <label class="gf-f"><span>Tipo</span><select class="input" name="type">${NE_TYPES.map(t => `<option>${t}</option>`).join("")}</select></label>
-        <label class="gf-f"><span>Cupo</span><input class="input" name="cap" type="number" min="5" max="500" value="30"></label>
-        <label class="gf-f"><span>Fecha</span><input class="input" name="date" type="date" min="${min}" value="${def}" required></label>
-        <label class="gf-f"><span>Hora</span><input class="input" name="time" type="time" value="18:00" required></label>
-        <label class="gf-f"><span>Ciudad</span><select class="input" name="city">${NE_CITIES.map(c => `<option ${c === "Bogotá" ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-        <label class="gf-f"><span>Lugar <span class="text-mute">(opcional)</span></span><input class="input" name="place" maxlength="60" placeholder="Ej.: Hub de innovación, sala 2"></label>
-        <label class="gf-f gf-wide"><span>Descripción</span><textarea class="input" name="desc" rows="3" maxlength="300" placeholder="¿De qué trata y para quién es?"></textarea></label>
-        <p class="gf-err gf-wide" id="neErr" hidden></p>
-        <div class="gf-wide gf-form-foot"><button type="button" class="btn btn-ghost btn-sm" data-close>Cancelar</button><button type="submit" class="btn btn-primary">${svg("arrow")}Enviar solicitud</button></div>
-      </form>`;
-  }
-  function openNewEv() {
-    if (isOrganizer()) { org.startNew(); meView = "creator"; showTab("miseventos"); return; }
-    renderNewEv(null); if ($("#m-newev").hidden) openModal("newev"); setTimeout(() => { const i = $("#neForm [name=name]"); if (i) i.focus(); }, 60); }
-  $("#m-newev").addEventListener("submit", (e) => {
-    if (e.target.id !== "neForm") return; e.preventDefault(); const f = e.target, er = $("#neErr");
-    const d = { name: f.name.value.trim(), type: f.type.value, cap: Math.max(5, Math.min(500, +f.cap.value || 30)), date: f.date.value, time: f.time.value, city: f.city.value, place: f.place.value.trim(), desc: f.desc.value.trim() };
-    const bad = d.name.length < 5 ? "Escribe un nombre de al menos 5 caracteres." : !d.date ? "Elige una fecha." : d.date < new Date().toISOString().slice(0, 10) ? "La fecha no puede estar en el pasado." : !d.time ? "Elige una hora." : d.desc.length < 20 ? "Cuéntanos un poco más en la descripción (mínimo 20 caracteres)." : "";
-    if (bad) { er.hidden = false; er.textContent = bad; return; }
-    const ev = { id: "ne" + Date.now().toString(36), ...d, status: "pending", at: Date.now(), due: Date.now() + NE_APPROVE_MS, invites: {} };
-    myEvs().push(ev); save();
-    notify("event", `Solicitud enviada: ${d.name}`, "Te notificaremos cuando sea aprobada");
-    renderNewEv(ev); refresh();
-  });
-  function renderInvite(id) {
-    const ev = myEvs().find(x => x.id === id); if (!ev) return;
-    const conns = A.connections;
-    $("#ivBody").innerHTML = `<div class="mh"><div><span class="chip chip-emerald">${svg("check")}Evento aprobado</span><h3 id="ivTitle" class="font-display font-bold text-xl" style="margin-top:10px">Invita a tu red</h3><p class="text-mute text-[14px]" style="margin-top:4px">${esc(ev.name)} · ${fmtDate(ev.date)} · ${esc(ev.time)}</p></div><button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar">${svg("x")}</button></div>
-      ${conns.length ? `<form id="ivForm" data-v="${ev.id}" class="iv-form"><div class="iv-tools"><span class="text-[13px] text-mute">${conns.length} personas en tu red</span><button type="button" class="gf-link" data-ivall>Seleccionar todos</button></div>
-        <div class="iv-list">${conns.map(n => { const c = connInfo(n), st = ev.invites[n];
-          return `<label class="iv-row ${st ? "done" : ""}"><input type="checkbox" name="who" value="${esc(n)}" ${st ? "checked disabled" : ""}><span class="gf-av" style="--h:${hashStr(n) % 360};width:38px;height:38px;font-size:12px">${esc(c.initials)}</span><span class="min-w-0"><b>${esc(c.name)}</b><span class="block text-[12px] text-mute">${esc(c.role)}</span></span>${st ? `<span class="chip ${st === "accepted" ? "chip-emerald" : ""}">${st === "accepted" ? "Confirmó" : "Invitado"}</span>` : ""}</label>`; }).join("")}</div>
-        <label class="gf-f"><span>Mensaje <span class="text-mute">(opcional)</span></span><textarea class="input" name="msg" rows="2" maxlength="200">Hola, te invito a ${esc(ev.name)} el ${fmtDate(ev.date)}. ¡Me encantaría que vinieras!</textarea></label>
-        <p class="gf-err" id="ivErr" hidden></p>
-        <div class="gf-form-foot"><button type="button" class="btn btn-ghost btn-sm" data-close>Cerrar</button><button type="submit" class="btn btn-primary">${svg("arrow")}Enviar invitaciones</button></div></form>`
-        : `<div class="me-empty">${svg("users")}<span>Aún no tienes conexiones para invitar. Conecta con tus matches sugeridos o por QR.</span><button type="button" class="pill-btn" data-ivgo>Ver matches en Mi red ${svg("arrow")}</button></div>`}`;
-  }
-  $("#m-newev").addEventListener("input", () => { const er = $("#neErr"); if (er) er.hidden = true; });
-  function openInvite(id) { renderInvite(id); if ($("#m-invite").hidden) openModal("invite"); }
-  $("#m-invite").addEventListener("click", (e) => {
-    if (e.target.closest("[data-ivall]")) { $$("#ivForm input[name=who]:not(:disabled)").forEach(c => c.checked = true); return; }
-    if (e.target.closest("[data-ivgo]")) { closeModal($("#m-invite")); showTab("red", "matchesCard"); }
-  });
-  $("#m-invite").addEventListener("submit", (e) => {
-    if (e.target.id !== "ivForm") return; e.preventDefault();
-    const ev = myEvs().find(x => x.id === e.target.dataset.v), who = $$("#ivForm input[name=who]:checked:not(:disabled)").map(c => c.value);
-    if (!who.length) { const er = $("#ivErr"); er.hidden = false; er.textContent = "Selecciona al menos una persona."; return; }
-    const now = Date.now(); ev.dueInv = ev.dueInv || {};
-    who.forEach((n, i) => { ev.invites[n] = "invited"; ev.dueInv[n] = now + 4000 + i * 2500; });
-    save(); closeModal($("#m-invite"));
-    toast(`<b>Invitaciones enviadas</b><div class="text-[13px] text-mute">${who.length} persona${who.length === 1 ? "" : "s"} de tu red · ${esc(ev.name)}</div>`, "users"); refresh();
-  });
-  panel.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-ne]"); if (!b) return; const k = b.dataset.ne, id = b.dataset.v;
-    if (k === "new") { openNewEv(); return; }
-    if (k === "invite") { openInvite(id); return; }
-    if (k === "cancel") { if (neAskCancel !== id) { neAskCancel = id; b.textContent = "¿Seguro? Toca de nuevo para cancelar"; b.classList.add("danger"); setTimeout(() => { if (neAskCancel === id) { neAskCancel = null; refresh(); } }, 4000); return; }
-      neAskCancel = null; A.myEvents = myEvs().filter(x => x.id !== id); save(); toast("<b>Solicitud cancelada</b>", "calendar"); refresh(); return; }
-  });
-  /* Aprobación simulada y respuestas de invitados */
-  setInterval(() => {
-    if (!A.connected || !A.myEvents || !A.myEvents.length) return;
-    const now = Date.now(); let ch = false;
-    A.myEvents.forEach(ev => {
-      if (ev.status === "pending" && ev.due <= now) { ch = true;
-        award(() => { ev.status = "approved"; ev.approvedAt = now; notify("event", `¡Tu evento “${ev.name}” fue aprobado!`, "Ya puedes invitar a personas de tu red"); }, NE_XP, `Evento aprobado · ${ev.name}`, "calendar");
-        toast(`<b>¡${esc(ev.name)} fue aprobado!</b><div class="text-[13px] text-mute">Ya puedes invitar a tu red desde Mis eventos.</div>`, "check"); }
-      Object.entries(ev.dueInv || {}).forEach(([n, t]) => { if (t <= now && ev.invites[n] === "invited") { ev.invites[n] = "accepted"; delete ev.dueInv[n]; ch = true; notify("conn", `${nm(n)} confirmó asistencia`, ev.name); } });
-    });
-    if (ch) { save(); refresh(); if (!$("#m-invite").hidden) { const f = $("#ivForm"); if (f) renderInvite(f.dataset.v); } }
-  }, 2000);
 
   /* =================== Resúmenes con IA al culminar un evento + descarga en PDF =================== */
   
@@ -2935,17 +2842,14 @@ export function bootKnetApp() {
   function endedItems() {
     const out = [], ag = IND[A.ind].agenda;
     EVENTS.filter(e => A.events.includes(e.id)).forEach(e => out.push({ key: "ev:" + e.id, title: e.name }));
-    myEvs().filter(e => e.status === "approved").forEach(e => out.push({ key: "my:" + e.id, title: e.name }));
     if (A.exp) out.push({ key: "exp:" + A.exp.id, title: (EXPS.find(x => x.id === A.exp.id) || {}).name });
     return out;
   }
   const isEnded = (key) => !!(A.ended && A.ended[key]);
-  /* =================== Invitaciones: cafés por responder + invitaciones enviadas a mis eventos =================== */
+  /* =================== Invitaciones: cafés por responder =================== */
   const tf = (k, ...v) => v.reduce((s, x, i) => s.replace(`{${i}}`, x), t(k));
   function invReceived() { return Object.entries(A.coffees || {}).filter(([n, c]) => c && c.role === "invitee" && c.status === "pending" && isConn(n)); }
-  function invEvents() { return myEvs().filter(e => e.status === "approved" && !isEnded("my:" + e.id)); }
-  const invWaiting = (ev) => Object.values(ev.invites || {}).filter(v => v === "invited").length;
-  function invPending() { return invReceived().length + invEvents().reduce((s, e) => s + invWaiting(e), 0); }
+  function invPending() { return invReceived().length; }
   /* Pestaña «Invitaciones» dentro de Mis eventos (junto a Mis inscripciones, Recinto y Explorar) */
   /* Vista de «Mis eventos» (MisEventosTab.jsx). «Mis inscripciones» e «Invitaciones» son datos; el recinto 3D (lienzo
      de startVenue), «Explorar» (mapa) y el panel de creador (organizer.js, que repinta partes del formulario en su sitio)
@@ -2961,13 +2865,11 @@ export function bootKnetApp() {
   }
 
   function invitesData() {
-    const recv = invReceived(), evs = invEvents().slice().reverse(), n = invPending();
+    const recv = invReceived(), n = invPending();
     return { n, chip: n ? (n === 1 ? t("inv.one") : tf("inv.many", n)) : t("inv.none"),
-      text: { kicker: t("inv.kicker"), title: t("inv.btn"), desc: t("inv.desc"), recv: t("inv.recv"), sent: t("inv.sent"), accept: t("inv.accept"), decline: t("inv.decline"), chat: t("inv.chat"),
-        invite: t("inv.invite"), empty: `${t("inv.empty")} ${t("inv.emptyHint")}` },
-      recv: recv.map(([k, c]) => ({ n: k, name: nm(k), sub: tf("inv.coffee", (c.slot || "").replace(/^\s*·\s*/, "")) })),
-      events: evs.map(ev => { const w = invWaiting(ev), yes = Object.values(ev.invites || {}).filter(v => v === "accepted").length;
-        return { id: ev.id, name: ev.name, sub: w || yes ? `${w ? tf("inv.waiting", w) : ""}${w && yes ? " · " : ""}${yes ? tf("inv.confirmed", yes) : ""}` : t("inv.noneSent") }; }) };
+      text: { kicker: t("inv.kicker"), title: t("inv.btn"), desc: t("inv.desc"), recv: t("inv.recv"), accept: t("inv.accept"), decline: t("inv.decline"), chat: t("inv.chat"),
+        empty: `${t("inv.empty")} ${t("inv.emptyHint")}` },
+      recv: recv.map(([k, c]) => ({ n: k, name: nm(k), sub: tf("inv.coffee", (c.slot || "").replace(/^\s*·\s*/, "")) })) };
   }
   panel.addEventListener("click", (e) => {
     const b = e.target.closest("[data-inv]"); if (!b) return; const n = b.dataset.n, k = b.dataset.inv;
@@ -4134,8 +4036,10 @@ export function bootKnetApp() {
     resumen: () => "" // la pinta React (DossierTab.jsx, dossierView())
   };
   let meView = "mine";
-  /* Panel de creador de eventos (src/lib/engine/organizer.js): solo con cuenta sincronizada y rol organizer/admin */
-  function isOrganizer() { return apiEnabled && A.connected && A.apiLinked && accountReady() && ["organizer", "admin"].includes(A.accountRole); }
+  /* Panel de creador de eventos (src/lib/engine/organizer.js): solo con cuenta sincronizada y rol admin */
+  /* Crear y gestionar eventos (panel de creador) es solo de la cuenta admin (knet-frontend#65): una cuenta organizer
+     se trata como asistente (el backend también responde 403 forbidden_role en /api/admin/*). */
+  function isOrganizer() { return apiEnabled && A.connected && A.apiLinked && accountReady() && A.accountRole === "admin"; }
   /* Cuenta admin = cuenta de gestión: solo «Mi perfil» (datos mínimos, privacidad y sesión) y «Panel de eventos»
      (panel de creador, recintos y catálogo en solo lectura). Sin red, misiones, agenda, Concierge, recompensas ni Dossier. */
   function isAdminMode() { try { return A.accountRole === "admin" && isOrganizer(); } catch (e) { return false; } } // try: se llama desde la cabecera antes de que existan algunas const (TDZ)
