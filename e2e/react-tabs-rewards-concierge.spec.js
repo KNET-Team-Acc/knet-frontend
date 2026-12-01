@@ -92,3 +92,29 @@ test("Concierge (React): una sugerencia se pregunta con un clic y el chat sobrev
   await page.reload();
   await expect(page.locator("#chatLog .msg")).toHaveCount(n);
 });
+
+/* knet-frontend#72: el usuario sale con su cara (foto › avatar › iniciales) y el Concierge con su personaje */
+const AVATAR = { gender: "mujer", skin: 2, hair: "bob", hairColor: 1, outfit: 0, acc: "credencial", beard: false };
+// JPEG de 1×1 (el motor solo acepta fotos locales WebP o JPEG: PHOTO_DATA)
+const PHOTO = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==";
+for (const [kind, extra, check] of [
+  ["foto", { avatar: AVATAR, photoLocal: PHOTO }, async (av) => { await expect(av.locator("img.me-photo")).toHaveAttribute("src", PHOTO); }],
+  ["avatar", { avatar: AVATAR }, async (av) => { await expect(av.locator("svg.av-svg")).toBeVisible(); await expect(av.locator("img")).toHaveCount(0); }],
+  ["iniciales", {}, async (av) => { await expect(av.locator(".team-avatar")).toHaveText("PP"); }],
+]) {
+  test(`Concierge: el mensaje del usuario lleva su ${kind} y el del Concierge su personaje`, async ({ page }) => {
+    const api = await installMockApi(page);
+    await seedSession(page, { extra });
+    await page.goto("/#concierge");
+    await waitSync(api);
+    await page.locator("#chatIn").fill("¿Cuál es mi próxima sesión?");
+    await page.locator("#chatForm button[type=submit]").click();
+    const me = page.locator("#chatLog .msg-me").last();
+    await expect(me).toContainText("¿Cuál es mi próxima sesión?");
+    await check(me.locator(".msg-av-me"));
+    await expect(me.locator(".msg-av-me")).toHaveAttribute("aria-hidden", "true");
+    await expect(page.locator("#chatLog .msg-ai").last().locator(".msg-av-bot svg.kbot")).toBeVisible();
+    await expect(page.locator("#typing")).toHaveCount(0);
+    await expect(page.locator("#chatLog .msg-ai .msg-av-bot svg.kbot")).not.toHaveCount(0);
+  });
+}

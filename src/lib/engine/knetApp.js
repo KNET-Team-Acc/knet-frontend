@@ -1656,7 +1656,8 @@ export function bootKnetApp() {
   /* Vista del «AI Concierge» (ConciergeTab.jsx). html de cada mensaje = HTML que arma el motor (texto escapado, enlaces a
      sesiones y botones data-act del Concierge local). typing/busy mientras responde: sin envíos dobles. */
   function conciergeView() {
-    return { head: headView("concierge"), typing: asking, myInitials: initialsOf((PERSONAS[A.ind] && PERSONAS[A.ind].name) || ""),
+    // meFace: foto › avatar › iniciales del usuario en sus mensajes (knet-frontend#72), como en la cabecera
+    return { head: headView("concierge"), typing: asking, meFace: myFace(32),
       messages: A.chat.map(m => (m.who === "me" ? { me: true, html: m.html, cites: [] } : { me: false, html: m.html, cites: citeList(m.src) })),
       pills: conciergePills(),
       text: { log: t("ai.log"), sugAria: t("ai.sugAria"), you: t("ai.you"), bot: t("ai.bot"), typing: t("ai.typing"), cited: t("ai.cited"), toAgenda: t("ai.toAgenda") } };
