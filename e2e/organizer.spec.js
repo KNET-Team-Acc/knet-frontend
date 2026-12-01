@@ -282,9 +282,20 @@ test("admin: cuenta de gestión sin funciones de asistente (solo Mi cuenta y Pan
   await expect(page.locator("#sideMe .adm-pill")).toHaveText("Admin de KNET");
   await expect(page.locator("#sideMe .side-lvl, #appPanel .th-lvl")).toHaveCount(0);
   await expect(page.locator("#adminCard .adm-photo .me-av")).toBeVisible();
+  // knet-frontend#100: sin «Ir al panel de eventos» en Mi cuenta; el panel sigue en la navegación principal
+  await expect(page.locator('#adminCard [data-act="goto"]')).toHaveCount(0);
+  await expect(page.locator("#adminCard")).not.toContainText("Ir al panel de eventos");
   await expect(page.locator("#appPanel [data-scope]")).toHaveCount(0);
   await expect(page.locator("#appPanel")).toContainText("Revocar y borrar mis datos");
   await expect(page.locator("#networkCard")).toHaveCount(0);
+
+  // El panel de eventos se abre desde la navegación principal
+  // (recuerda la última vista: «Catálogo publicado», abierta antes en esta prueba)
+  await tabs.nth(1).click();
+  await expect(page.locator("#adminCard")).toHaveCount(0);
+  await expect(page.locator('[data-meview="explore"]')).toHaveAttribute("aria-selected", "true");
+  await page.locator('[data-meview="creator"]').click();
+  await expect(card(page)).toBeVisible();
 
   expect(errors).toEqual([]);
 });
