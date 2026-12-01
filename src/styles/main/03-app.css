@@ -66,7 +66,12 @@ body.is-app .team-sec { margin-top: 24px !important; }
 .lb-who { all: unset; cursor: pointer; margin-right: 4px; border-radius: 4px; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: text-decoration-color .15s ease; }
 .lb-who:hover { text-decoration-color: currentColor; }
 .lb-who:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
+/* Pestañas del ranking (#79): ocupan todo el ancho de la tarjeta, mitad y mitad, sin cortar el texto */
 .lb-seg { margin-bottom: 10px; }
+.me-seg.lb-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; } /* .me-seg (inline-flex) va más abajo */
+.lb-seg .me-seg-b { justify-content: center; text-align: center; min-width: 0; }
+.lb-seg .me-seg-b svg { flex-shrink: 0; }
+@media (max-width: 380px) { .lb-seg .me-seg-b { padding: 9px 8px; font-size: 13px; gap: 5px; } }
 .lb-pos { font-family: var(--f-mono); color: var(--muted); }
 .chat-log { display: flex; flex-direction: column; gap: 10px; height: clamp(300px, 46vh, 440px); overflow-y: auto; padding-right: 4px; overscroll-behavior: contain; }
 .chat-form { display: flex; gap: 8px; } .chat-form input { flex: 1; min-width: 0; }

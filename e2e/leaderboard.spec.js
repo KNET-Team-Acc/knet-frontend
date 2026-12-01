@@ -33,6 +33,29 @@ test("ranking: general del evento y solo mis conexiones, con tu XP local en el o
   await expect(card.locator(".lb-row")).toHaveCount(3);
 });
 
+/* #79: las dos pestañas ocupan todo el ancho de la tarjeta, mitad y mitad, y su texto se lee completo (escritorio y móvil) */
+for (const [label, viewport] of [["escritorio", { width: 1280, height: 900 }], ["móvil", { width: 360, height: 780 }]]) {
+  test(`ranking: las pestañas se reparten el ancho por igual (${label})`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const api = await installMockApi(page, { leaderboard: { event: [SARA, TOMAS], connections: [SARA] } });
+    await seedSession(page);
+    await page.goto("/#quests");
+    await waitSync(api);
+    const card = page.locator("#lbCard"), seg = card.locator(".lb-seg");
+    await expect(seg.locator("[data-lbscope]")).toHaveCount(2);
+    const m = await seg.evaluate((el) => {
+      const box = (n) => n.getBoundingClientRect(), s = box(el), cs = getComputedStyle(el.parentElement);
+      const inner = el.parentElement.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); // sin bordes ni padding
+      const tabs = [...el.querySelectorAll("[data-lbscope]")].map((b) => ({ w: box(b).width, fits: b.scrollWidth <= b.clientWidth + 1, h: box(b).height }));
+      return { seg: s.width, inner, tabs };
+    });
+    expect(Math.abs(m.seg - m.inner)).toBeLessThanOrEqual(1);
+    expect(Math.abs(m.tabs[0].w - m.tabs[1].w)).toBeLessThanOrEqual(1);
+    expect(m.tabs.every((t) => t.fits)).toBe(true);
+    expect(Math.abs(m.tabs[0].h - m.tabs[1].h)).toBeLessThanOrEqual(1);
+  });
+}
+
 test("ranking de conexiones vacío: lleva al directorio de asistentes", async ({ page }) => {
   const api = await installMockApi(page, { leaderboard: { event: [SARA], connections: [] } });
   await seedSession(page);
