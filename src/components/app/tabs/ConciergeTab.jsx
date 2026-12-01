@@ -27,7 +27,7 @@ function bubbleHtml(m, text) {
 }
 
 export default function ConciergeTab({ view }) {
-  const { head, messages, pills, typing, meFace, text } = view;
+  const { head, messages, pills, typing, meFace, text, clear, rag, empty } = view;
   const logRef = useRef(null);
   // El último mensaje (o «escribiendo…») siempre a la vista
   useLayoutEffect(() => { const el = logRef.current; if (el) el.scrollTop = el.scrollHeight; }, [messages.length, typing]);
@@ -38,9 +38,22 @@ export default function ConciergeTab({ view }) {
         <article className="pcard concierge-card">
           <header className="pcard-h">
             <div><span className="pcard-k">Experiencia 05 · AI Concierge</span><h2 className="pcard-t">Tu asistente del Summit</h2></div>
-            <span className="chip chip-accent"><Icon name="bot" />RAG · 148 sesiones</span>
+            <div className="concierge-tools">
+              <span className="chip chip-accent"><Icon name="bot" />{rag}</span>
+              {/* «Nueva conversación»: el 1.er clic pide confirmar (clear.armed), el 2.º borra; deshabilitado con el chat limpio */}
+              <button type="button" id="chatClear" className={`chat-clear${clear.armed ? " is-armed" : ""}`} data-act="chatclear"
+                disabled={!clear.can} aria-label={clear.armed ? text.clearConfirmAria : text.clearAria} title={clear.armed ? text.clearConfirmAria : text.clearAria}>
+                <Icon name={clear.armed ? "trash" : "refresh"} /><span>{clear.armed ? text.clearConfirm : text.clear}</span>
+              </button>
+            </div>
           </header>
           <div className="chat-log" id="chatLog" ref={logRef} aria-live="polite" aria-label={text.log} aria-busy={typing ? "true" : undefined}>
+            {empty ? (
+              <div className="msg msg-ai chat-empty" id="chatEmpty">
+                <span className="msg-av msg-av-bot" aria-hidden="true"><ConciergeBot /></span>
+                <div className="bubble ai">{empty}</div>
+              </div>
+            ) : null}
             {messages.map((m, i) => (
               <div key={i} className={`msg ${m.me ? "msg-me" : "msg-ai"}`}>
                 {m.me

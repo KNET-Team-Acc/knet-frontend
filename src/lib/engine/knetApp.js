@@ -35,6 +35,9 @@ import { CHECKIN_REJECTS, matchCheckin, readCheckin } from "@/lib/engine/checkin
 import { PHOTO_SIDE, PHOTO_MAX, PHOTO_ACCEPT, PHOTO_DATA, photoFileError, squareCrop } from "@/lib/engine/photo-rules.js";
 import { personAffinity, missionAffinity, rankDistinct, groupProgress, overlap } from "@/lib/engine/affinity.js";
 import { simAff, simRank } from "@/lib/landing/simulator.js";
+import { buildHistory, chatKey, clearChat, clearedBefore, visibleChat } from "@/lib/engine/concierge-core.js";
+
+const CHAT_MAX = 80; // mensajes del Concierge que se guardan en A.chat (todas las conversaciones por evento)
 
 /**
  * Arranca KNET sobre el DOM renderizado por React. Llamar una sola vez.
@@ -949,10 +952,10 @@ export function bootKnetApp() {
   /* Mensaje del historial del Concierge del servidor → formato de A.chat (los textos se escapan; las sesiones
      citadas se validan contra la agenda conocida) */
   function chatFromServer(m) {
-    const text = String(m.content || "");
-    if (m.role === "user") return { who: "me", html: esc(text) };
+    const text = String(m.content || ""), ev = m.eventId ?? null; // conversación por evento (concierge-core.js)
+    if (m.role === "user") return { who: "me", html: esc(text), ev };
     const src = citedSessions(text, m.sources, null);
-    return { who: "ai", html: linkCites(aiHtml(text), src), ...(src.length ? { src } : {}) };
+    return { who: "ai", html: linkCites(aiHtml(text), src), ev, srv: true, ...(src.length ? { src } : {}) };
   }
   /* Primera vinculación: el chat que el navegador tenía sin cuenta sube a la cuenta (solo si allí está vacío; 409 =
      ya tenía historial). Los mensajes subidos quedan con sid -1 y el próximo sync los cambia por los del servidor. */
@@ -1012,8 +1015,9 @@ export function bootKnetApp() {
           // Notificaciones, recompensas del avatar e historial del Concierge (knet-backend#19): nunca detienen el sync
           // (sin backend o sin esos endpoints, el panel sigue con lo local)
           const soft = (p, what) => p.catch(e => { apiLog(`sin ${what} en el servidor`, e); return null; });
+          await flushChatClears(); // «Nueva conversación» que no llegó al servidor
           const [me, ms, ck, cn, ds, cf, ct, nt, rw, cc] = await Promise.all([api.getMe(), api.listMissions(), api.listCheckins(), api.listConnections(), api.listDossiers(), optional(api.listCoffees(), "cafés"), optional(api.listContacts(A.ind), "contactos"),
-            soft(api.notifications(), "notificaciones"), soft(api.rewards(), "recompensas"), soft(api.concierge(), "historial del Concierge")]);
+            soft(api.notifications(), "notificaciones"), soft(api.rewards(), "recompensas"), soft(api.concierge(CHAT_MAX), "historial del Concierge")]);
           applyServerUser(me.user); applyProfile();
           if (avatarPush) { avatarPush = false; const body = profileToApi(["avatar"]); if (body) api.updateMe(body).catch((e) => apiLog("no se pudo subir el avatar", e)); }
           const regs = uniq((me.registrations || []).map(id => EV_ALIAS[id] || id).filter(id => EVENTS.some(e => e.id === id)));
@@ -1045,7 +1049,7 @@ export function bootKnetApp() {
           if (cf) mergeCoffees(cf.coffees);
           if (nt) { A.notifs = mergeNotifs(A.notifs, nt.notifications); renderNotifCount(); if (!notifPanel.hidden) renderNotifPanel(); }
           if (rw) adoptRewards(rw);
-          if (cc && !asking) A.chat = mergeChat(A.chat, cc.messages, chatFromServer);
+          if (cc && !asking) A.chat = mergeChat(A.chat, cc.messages, chatFromServer, CHAT_MAX, (m) => clearedBefore(A.chatCleared, m.eventId, m.at));
           // Mensajes: solo los hilos con usuarios reales (los contactos del catálogo responden en local)
           const threads = [...connIndex].filter(([n, c]) => c.userId && c.status === "accepted" && A.connections.includes(n));
           const pages = await Promise.all(threads.map(([, c]) => optional(api.listMessages(c.id, { limit: 30 }), "mensajes")));
@@ -1703,11 +1707,50 @@ export function bootKnetApp() {
   /* Vista del «AI Concierge» (ConciergeTab.jsx). html de cada mensaje = HTML que arma el motor (texto escapado, enlaces a
      sesiones y botones data-act del Concierge local). typing/busy mientras responde: sin envíos dobles. */
   function conciergeView() {
+    // Solo la conversación del evento activo (concierge-core.js): nunca se mezclan conversaciones de eventos distintos
+    const list = visibleChat(A.chat, chatEv()), sel = myEvIds().length ? getSel("main") : null, ev = sel && evById(sel.ev);
+    const nSes = ev ? ev.days.reduce((n, _, di) => n + sessionsFor(ev.id, di).length, 0) : 0;
     // meFace: foto › avatar › iniciales del usuario en sus mensajes (knet-frontend#72), como en la cabecera
     return { head: headView("concierge"), typing: asking, meFace: myFace(32),
-      messages: A.chat.map(m => (m.who === "me" ? { me: true, html: m.html, cites: [] } : { me: false, html: m.html, cites: citeList(m.src) })),
+      messages: list.map(m => (m.who === "me" ? { me: true, html: m.html, cites: [] } : { me: false, html: m.html, cites: citeList(m.src) })),
       pills: conciergePills(),
-      text: { log: t("ai.log"), sugAria: t("ai.sugAria"), you: t("ai.you"), bot: t("ai.bot"), typing: t("ai.typing"), cited: t("ai.cited"), toAgenda: t("ai.toAgenda") } };
+      // «Nueva conversación»: deshabilitado con el chat limpio; el primer clic pide confirmar (clearArmed)
+      clear: { can: list.length > 0 && !asking, armed: clearArmed && list.length > 0 },
+      rag: nSes ? t("ai.rag").replace("{0}", nSes) : t("ai.ragNone"),
+      empty: list.length ? "" : ev ? t("ai.empty").replace("{0}", ev.name) : t("ai.emptyNoEv"),
+      text: { log: t("ai.log"), sugAria: t("ai.sugAria"), you: t("ai.you"), bot: t("ai.bot"), typing: t("ai.typing"), cited: t("ai.cited"), toAgenda: t("ai.toAgenda"),
+        clear: t("ai.clear"), clearConfirm: t("ai.clearConfirm"), clearAria: t("ai.clearAria"), clearConfirmAria: t("ai.clearConfirmAria") } };
+  }
+  /* Evento de la conversación activa del Concierge (el de la Agenda; null = sin evento) */
+  function chatEv() { const sel = myEvIds().length ? getSel("main") : null; return sel ? sel.ev : null; }
+  /* «Nueva conversación» (knet-frontend, Experiencia 05): 1.er clic = pedir confirmación (4 s), 2.º = borrar la conversación
+     del evento activo en este navegador y en la cuenta. A.chatCleared[evento] = cuándo, para que el sync no la traiga de
+     vuelta; A.chatClearQ = borrados que no llegaron al servidor (se reintentan en el próximo sync). */
+  let clearArmed = false, clearTimer = 0;
+  function clearConversation() {
+    const ev = chatEv();
+    if (asking || !visibleChat(A.chat, ev).length) return;
+    if (!clearArmed) {
+      clearArmed = true; renderChat(); clearTimeout(clearTimer);
+      clearTimer = setTimeout(() => { clearArmed = false; renderChat(); }, 4000);
+      const b = document.querySelector("#chatClear"); if (b) b.focus();
+      return;
+    }
+    clearTimeout(clearTimer); clearArmed = false;
+    const k = chatKey(ev);
+    A.chat = clearChat(A.chat, ev);
+    (A.chatCleared ||= {})[k] = Date.now();
+    if (aiReady()) { (A.chatClearQ ||= {})[k] = true; flushChatClears(); }
+    save(); renderChat();
+    toast(`<b>${esc(t("ai.cleared"))}</b>`, "check");
+    const i = $("#chatIn"); if (i) i.focus();
+  }
+  async function flushChatClears() {
+    const q = A.chatClearQ || {};
+    for (const k of Object.keys(q)) {
+      try { await api.clearConcierge(k); delete q[k]; save(); }
+      catch (e) { if (isOffline(e)) return; delete q[k]; save(); apiLog("no se pudo borrar la conversación del Concierge en el servidor", e); }
+    }
   }
   function personHTML(n, state) {
     const d = IND[A.ind], p = PERSONAS[A.ind], m = matchOf(n), info = MATCH_INFO[n] || { int: [], likes: [], goal: "" }, idx = d.matches.indexOf(m), sc = m[3];
@@ -2048,13 +2091,15 @@ export function bootKnetApp() {
   const aiFail = (what, e) => apiLog(isOffline(e) ? `IA no disponible (${what}); se usa la respuesta local` : `la IA no respondió (${what}); se usa la respuesta local`, e);
   async function aiConcierge(q) {
     if (!aiReady()) return null;
-    const history = A.chat.slice(0, -1).slice(-10).map(m => ({ role: m.who === "me" ? "user" : "assistant", content: plainText(m.html).slice(0, 2000) })).filter(m => m.content);
     const sel = myEvIds().length ? getSel("main") : null;
+    // Solo la conversación de este evento y solo respuestas del servidor sin auto-correcciones (concierge-core.js): las
+    // respuestas del Concierge local o de otro evento no deben contradecir el contexto real que recibe la IA
+    const history = buildHistory(A.chat.slice(0, -1), chatEv(), m => plainText(m.html));
     try {
       const r = await api.aiChat({ message: q.slice(0, 1000), history, ...(sel ? { eventId: sel.ev, day: Math.max(0, sel.day) } : {}), lang: LANG });
       if (!r || !r.reply) return null;
       const text = String(r.reply), src = citedSessions(text, r.sources, sel);
-      return { html: linkCites(aiHtml(text), src), src, ids: r.messageIds || null };
+      return { html: linkCites(aiHtml(text), src), src, ids: r.messageIds || null, srv: true };
     } catch (e) { aiFail("Concierge", e); return null; }
   }
   /* Sesiones que cita la respuesta: las `sources` del servidor (solo códigos válidos de sesiones conocidas) o,
@@ -2192,14 +2237,36 @@ export function bootKnetApp() {
     const named = d.matches.find(m => tq.includes(m[1].toLowerCase())); // la pregunta nombra a la persona: se busca por su nombre
     if (named && /present|hablar|abord|romper/.test(tq)) { const info = MATCH_INFO[named[5]] || { int: [] }, mine = PERSONAS[A.ind]; return `Con <b>${esc(named[1])}</b> abre por ${info.goal ? "su objetivo: " + esc(info.goal) : "lo que comparten"}. Un buen arranque: “Vi que te interesa ${esc(String(info.int[0] || "lo mismo que a mí").toLowerCase())}; en ${esc(mine.company || "mi equipo")} estamos trabajando en ${esc(String(mine.interests[0] || "IA").toLowerCase())}.” Si fluye, propón un café de 15 min.`; }
     const noMatches = "Todavía no hay asistentes reales de tu evento para sugerirte. Cuando se inscriban personas afines, te diré quién está cerca y por qué te conviene conocerle." + btn("goto", "eventos", "Explorar eventos");
-    if (/sala|lado|cerca/.test(tq)) { if (!d.matches.length) return noMatches; const m = free[0] || d.matches[0]; return `En <b>Sala Orbit</b>, a 30 m, está <b>${m[1]}</b> (${m[2]}, ${m[3]}% afinidad). ${m[4]}.` + (free.length ? btn("connect", m[5], `Enviar solicitud a ${first(m[1])}`) : btn("person", m[5], "Ver perfil")); }
+    // Solo datos reales (Experiencia 05): la agenda del evento activo y los matches del catálogo/API. Sin ocupación en
+    // tiempo real: se responde con lo programado en las otras salas a esa hora, sin inventar personas ni lugares.
+    const noEvent = () => "Aún no estás inscrito en ningún evento. Inscríbete y armo tu agenda por día." + btn("goto", "eventos", "Explorar eventos");
+    const sesAt = (x) => t("ai.r.at").replace("{0}", `<b>${esc(x.ttl)}</b>`).replace("{1}", esc(x.tm)).replace("{2}", `<b>${esc(x.room)}</b>`);
+    if (/sala|lado|cerca/.test(tq)) {
+      if (!selM) return noEvent();
+      if (!todays.length) return t("ai.r.noSes").replace("{0}", selM.day + 1) + btn("goto", "agenda", "Ver mi agenda");
+      const ref = nextS || todays[todays.length - 1], mins = (h) => { const [a, b] = String(h).split(":").map(Number); return (a || 0) * 60 + (b || 0); };
+      const others = todays.filter(x => x.room !== ref.room).sort((a, b) => Math.abs(mins(a.tm) - mins(ref.tm)) - Math.abs(mins(b.tm) - mins(ref.tm))).slice(0, 2);
+      let out = others.length ? t("ai.r.rooms").replace("{0}", others.map(sesAt).join("; ")) : t("ai.r.oneRoom").replace("{0}", `<b>${esc(ref.room)}</b>`);
+      const m = free[0];
+      if (m) out += " " + t("ai.r.match").replace("{0}", `<b>${esc(m[1])}</b>`).replace("{1}", esc(m[2])) + btn("connect", m[5], `Enviar solicitud a ${first(m[1])}`);
+      else out += btn("goto", "agenda", "Ver mi agenda");
+      return out;
+    }
     if (/agenda|sesi|pr[oó]xim|charla/.test(tq)) { if (!selM) return "Aún no estás inscrito en ningún evento. Inscríbete y armo tu agenda por día." + btn("goto", "eventos", "Explorar eventos"); const evS = evById(selM.ev); if (!nextS) return `Ya hiciste check-in en todas tus sesiones del <b>Día ${selM.day + 1}</b> de ${evS.name}.` + btn("goto", "agenda", "Ver mi agenda"); return `Tu próxima sesión en <b>${evS.name}</b> (Día ${selM.day + 1}, ${dayTxt(evS.days[selM.day])}): <b>${nextS.ttl}</b>, a las ${nextS.tm} en <b>${nextS.room}</b>. ${nextS.why}.` + (isEnded("ev:" + evS.id) ? "" : btn("attend", nextS.id, "Hacer check-in · +40 XP")); }
     if (/match|conect|network|qui[eé]n|conocer/.test(tq)) { if (!d.matches.length) return noMatches; if (!free.length) return "Ya conectaste con todos tus matches sugeridos. Te aviso si llega alguien con alta afinidad."; const m = free[0]; return `Te recomiendo a <b>${m[1]}</b>, ${m[2]} (${m[3]}% afinidad): ${m[4]}.` + btn("connect", m[5], "Enviar solicitud de conexión") + btn("person", m[5], "Ver perfil completo") + btn("goto", "red:matchesCard", "Ver todos en Mi red"); }
     if (/misi|xp|punto|nivel|insignia/.test(tq)) { const m = activeMissions().sort((a, b) => b.xp - a.xp)[0]; return m ? `La misión con más impacto ahora: <b>${m.title}</b> (+${m.xp} XP). Llevas ${fmt(A.xp)} XP.` + btn("goto", "quests", "Ver misiones") : "Completaste todas las misiones de la temporada."; }
-    if (/resum|keynote|aprend|idea|insight/.test(tq)) { const ins = INSIGHTS[A.ind][0]; if (!A.extra.includes(ins)) A.extra.push(ins); return `Resumen del keynote: “${ins}” Lo guardé en tu Dossier.` + btn("goto", "dossier", "Ver Dossier"); }
+    if (/resum|keynote|aprend|idea|insight/.test(tq)) {
+      if (!selM) return noEvent();
+      const k = todays.find(x => /keynote/i.test(x.kind || "")) || todays[0];
+      return (k ? t("ai.r.keynote").replace("{0}", selM.day + 1).replace("{1}", sesAt(k)) : t("ai.r.noSes").replace("{0}", selM.day + 1)) + btn("goto", "resumen", "Ver Dossier");
+    }
     if (/evento|bogot|medell|barranq|pr[oó]ximo summit/.test(tq)) { const top = EVENTS.filter(e => !e.demo && (!e.lvl || lvl() >= e.lvl)).map(ev => [ev, evAffinity(ev).score]).sort((a, b) => b[1] - a[1])[0]; return `El evento más afín a tu perfil es <b>${top[0].name}</b> en ${top[0].city} (${top[0].date}), con ${top[1]}% de afinidad.` + btn("goto", "eventos", "Ver mapa de eventos"); }
     if (/dossier|reporte|informe/.test(tq)) return `Tu Dossier lleva ${A.attended.length} sesiones, ${insights().length} insights y ${A.connections.length} conexiones.` + btn("goto", "dossier", "Abrir Dossier");
-    if (/caf|comer|almuerzo|hambre|comida/.test(tq)) return "El almuerzo es a las 12:45 en el Foyer Norte. Hay café de especialidad en el Lounge B, ideal para reuniones 1:1.";
+    if (/caf|comer|almuerzo|hambre|comida/.test(tq)) {
+      if (!selM) return noEvent();
+      const evC = evById(selM.ev);
+      return t("ai.r.food").replace("{0}", `<b>${esc(evC.name)}</b>`) + (nextS ? " " + t("ai.r.next").replace("{0}", sesAt(nextS)) : "") + btn("goto", "agenda", "Ver mi agenda");
+    }
     if (/hola|buen/.test(tq)) return `¡Hola, ${first(PERSONAS[A.ind].name)}! Puedo ayudarte con tu agenda, quién está cerca, matches, misiones, eventos o resúmenes de charlas.`;
     return "Puedo ayudarte con tu agenda, quién está cerca, matches, misiones, próximos eventos o un resumen de las charlas. Prueba con una de las sugerencias.";
   }
@@ -2210,14 +2277,15 @@ export function bootKnetApp() {
   async function ask(q, shown) {
     q = String(q).trim(); shown = String(shown || q).trim(); if (!q || asking || !inApp || curTab !== "concierge") return;
     const inForm = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest("#chatForm"));
-    const mine = { who: "me", html: esc(shown), at: Date.now() };
-    asking = true; A.chat.push(mine); renderChat(); // pregunta + «escribiendo…», con el formulario bloqueado
+    const ev = chatEv(), mine = { who: "me", html: esc(shown), at: Date.now(), ev }; // conversación del evento activo
+    asking = true; clearArmed = false; A.chat.push(mine); renderChat(); // pregunta + «escribiendo…», con el formulario bloqueado
     let ans = await aiConcierge(shown);
     if (ans === null) { await sleep(650); const html = reply(q), src = citedSessions(plainText(html), null, myEvIds().length ? getSel("main") : null); ans = { html: linkCites(html, src), src }; }
-    const msg = { who: "ai", html: ans.html, at: Date.now(), ...(ans.src && ans.src.length ? { src: ans.src } : {}) };
+    // srv = respuesta de la IA del servidor (con el contexto real): solo esas vuelven como historial a la IA
+    const msg = { who: "ai", html: ans.html, at: Date.now(), ev, ...(ans.srv ? { srv: true } : {}), ...(ans.src && ans.src.length ? { src: ans.src } : {}) };
     // La IA del servidor guardó la pregunta y la respuesta en el historial de la cuenta: sid = su id allí
     if (ans.ids && ans.ids.user && ans.ids.assistant) { mine.sid = ans.ids.user; msg.sid = ans.ids.assistant; }
-    A.chat.push(msg); if (A.chat.length > 40) A.chat = A.chat.slice(-40); save();
+    A.chat.push(msg); if (A.chat.length > CHAT_MAX) A.chat = A.chat.slice(-CHAT_MAX); save();
     asking = false; renderChat(); // respuesta, sugerencias nuevas y formulario libre
     if (inForm) { const i = $("#chatIn"); if (i) i.focus(); }
   }
@@ -5377,6 +5445,7 @@ export function bootKnetApp() {
     if (a === "goto") { goTo(v); return; }
     if (a === "vnopen") { VN.ev = v; if (myEvIds().includes(v)) { A.sel = A.sel || {}; A.sel.main = { ev: v, day: (A.sel.main && A.sel.main.ev === v) ? A.sel.main.day : 0 }; save(); } meView = "venue"; showTab("miseventos"); return; }
     if (a === "ask") { ask(v, b.dataset.l); return; }
+    if (a === "chatclear") { clearConversation(); return; }
     if (a === "agses") { openAgendaSession(v); return; }
     if (a === "kvinfo") { const box = document.getElementById(v), open = box.hidden; box.hidden = !open; b.setAttribute("aria-expanded", String(open)); return; }
     if (a === "attend") { checkinScan(v); return; } // abre la cámara: la XP solo llega al escanear el QR de esa sesión (#69)

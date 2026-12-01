@@ -246,7 +246,8 @@ export const api = {
   // Persistencia del panel (knet-backend#19): historial del Concierge, notificaciones y recompensas del avatar
   concierge: (limit = 40) => request("GET", `/api/me/concierge?limit=${Number(limit) || 40}`),
   importConcierge: (messages) => request("POST", "/api/me/concierge", { messages }),
-  clearConcierge: () => request("DELETE", "/api/me/concierge"),
+  // eventId (string, "" = sin evento) = borra solo la conversación de ese evento («Nueva conversación»); sin él, todo
+  clearConcierge: (eventId) => request("DELETE", `/api/me/concierge${eventId === undefined ? "" : `?eventId=${encodeURIComponent(eventId ?? "")}`}`),
   notifications: (limit = 40) => request("GET", `/api/me/notifications?limit=${Number(limit) || 40}`),
   saveNotifications: (items) => request("POST", "/api/me/notifications", { items }),
   readNotifications: (ids) => request("POST", "/api/me/notifications/read", ids ? { ids } : {}),
