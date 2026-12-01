@@ -48,6 +48,8 @@ test("cuenta real: perfil, misión, consentimientos y supresión", async ({ page
   const missions = (await apiGet(page, "/api/me/missions")).json;
   expect(missions.missions.find((m) => m.code === code)?.completed).toBe(true);
   expect((await apiGet(page, "/api/me/questions?eventId=and")).json.questions).toHaveLength(1);
+  await page.locator("#m-sesq [data-close]").first().click();
+  await expect(page.locator("#m-sesq")).toBeHidden();
   const A = await engine(page);
   expect(A.xp).toBe(missions.xp + A.xpLocal);
 
