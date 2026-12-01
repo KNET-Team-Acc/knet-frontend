@@ -35,11 +35,11 @@
 7. [Arquitectura](#arquitectura)
 8. [Personalización rápida](#personalización-rápida)
 9. [Conexión con el backend](#conexión-con-el-backend)
-10. [Datos reales y datos de demostración](#datos-reales-y-datos-de-demostración)
-11. [Privacidad, accesibilidad y rendimiento](#privacidad-accesibilidad-y-rendimiento)
-12. [Pruebas](#pruebas)
-13. [Despliegue](#despliegue)
-14. [Hoja de ruta](#hoja-de-ruta)
+10. [Modelo de dominio / Entidades del sistema](#modelo-de-dominio--entidades-del-sistema)
+11. [Datos reales y datos de demostración](#datos-reales-y-datos-de-demostración)
+12. [Privacidad, accesibilidad y rendimiento](#privacidad-accesibilidad-y-rendimiento)
+13. [Pruebas](#pruebas)
+14. [Despliegue](#despliegue)
 15. [Equipo](#equipo)
 16. [Créditos y licencias](#créditos-y-licencias)
 
@@ -289,7 +289,7 @@ flowchart LR
 4. El **universo 3D** lee la posición de cada sección (`#chKnow`, `#chCycle`, `#chXp`, `#chVenue`, `#arStage`, `#chShield`…) y calcula en cada cuadro qué formación mostrar.
 
 > [!IMPORTANT]
-> Los componentes son **estáticos a propósito**: no tienen estado, para que React no vuelva a renderizar nodos que el motor está manejando. Si conviertes una parte del panel a React con estado, sácala primero del motor (ver [Hoja de ruta](#hoja-de-ruta)).
+> Los componentes son **estáticos a propósito**: no tienen estado, para que React no vuelva a renderizar nodos que el motor está manejando. Si conviertes una parte del panel a React con estado, sácala primero del motor, como se hizo con las pestañas en [#54](https://github.com/KNET-Team-Acc/knet-frontend/issues/54).
 
 ### Universo cinematográfico (`src/lib/cinematic/universe.js`)
 
@@ -383,6 +383,160 @@ Más detalle técnico en [`CLAUDE.md`](CLAUDE.md).
 
 ---
 
+## Modelo de dominio / Entidades del sistema
+
+Las entidades que la app lee y escribe a través de la API. Viven en PostgreSQL ([knet-backend](https://github.com/KNET-Team-Acc/knet-backend#modelo-de-dominio--entidades-del-sistema), migraciones `001`–`012`); en modo local el motor guarda su equivalente en el navegador.
+
+```mermaid
+erDiagram
+    User |o--o{ Event : "crea (owner_id)"
+    User ||--o{ Registration : "se inscribe"
+    Event ||--o{ Registration : "tiene inscritos"
+    Event ||--o{ EventDay : "dura"
+    EventDay ||--o{ Session : "agenda del dia"
+    Event ||--o{ Speaker : "presenta"
+    Speaker |o..o{ Session : "por nombre"
+    User ||--o{ CheckIn : "registra"
+    Event ||--o{ CheckIn : "en el evento"
+    Session ||..o{ CheckIn : "por session_code"
+    User ||--o{ SessionQuestion : "pregunta"
+    Event ||--o{ SessionQuestion : "en el evento"
+    Session ||..o{ SessionQuestion : "por session_code"
+    User ||--o{ Connection : "user_id"
+    User |o--o{ Connection : "peer_user_id"
+    Contact |o--o{ Connection : "contact_id"
+    Event |o--o{ Connection : "event_id"
+    User ||--o{ Dossier : "genera"
+    Event ||--o{ Dossier : "resume"
+    Event |o--o{ Mission : "kind event"
+    User ||--o{ MissionProgress : "completa"
+    Mission ||--o{ MissionProgress : "completada por"
+
+    User {
+        uuid id PK
+        text email UK
+        text name
+        text role "cargo"
+        text company
+        text industry FK
+        text account_role "attendee, organizer o admin"
+        text graph_role "client, expert, speaker, partner o NULL"
+        integer xp "total de xp_ledger"
+        jsonb avatar
+        text linkedin_sub UK
+        text legal_version
+        timestamptz email_verified_at
+    }
+    Event {
+        text id PK "bog, med, and..."
+        text name
+        text kind "real, demo o exclusive"
+        text city
+        text venue_name
+        smallint min_level "1 a 5"
+        integer capacity
+        uuid owner_id FK "NULL en el catalogo"
+        text status "draft o published"
+        jsonb info
+        jsonb venue "recinto 3D"
+    }
+    Registration {
+        uuid user_id PK, FK
+        text event_id PK, FK
+        timestamptz created_at
+    }
+    EventDay {
+        text event_id PK, FK
+        smallint day_index PK
+        date date
+    }
+    Session {
+        integer id PK
+        text code "evento:dia:slot"
+        text event_id FK
+        smallint day_index FK
+        smallint slot
+        text start_time "HH:MM"
+        text kind
+        text title
+        text room
+        text speaker "nombre del ponente"
+        text industry FK "NULL = generica"
+    }
+    Speaker {
+        integer id PK
+        text event_id FK
+        text name "unico por evento"
+        text role
+        text org
+        text talk
+        text bio
+    }
+    CheckIn {
+        bigint id PK
+        uuid user_id FK
+        text event_id FK
+        text session_code "unico por usuario"
+        text method "qr, nfc o manual"
+        text totem_id "si fue por NFC"
+        timestamptz created_at
+    }
+    SessionQuestion {
+        bigint id PK
+        uuid user_id FK
+        text event_id FK
+        text session_code
+        text text "3 a 500 caracteres"
+        timestamptz created_at
+    }
+    Contact {
+        integer id PK
+        text name UK
+        text headline
+        text industry FK
+        smallint affinity "0 a 100"
+    }
+    Connection {
+        bigint id PK
+        uuid user_id FK
+        integer contact_id FK "o peer_user_id"
+        uuid peer_user_id FK "o contact_id"
+        uuid requested_by FK
+        text status "pending o accepted"
+        text source "request, match o qr"
+        text event_id FK
+        timestamptz accepted_at
+    }
+    Dossier {
+        bigint id PK
+        uuid user_id FK
+        text event_id FK
+        jsonb content "ideas, plan de 30 dias, notas"
+        timestamptz generated_at
+    }
+    Mission {
+        text code PK
+        text kind "industry, common, group o event"
+        text industry FK "solo kind industry"
+        text event_id FK "solo kind event"
+        text title
+        integer xp
+        jsonb goal "objetivo verificable"
+    }
+    MissionProgress {
+        uuid user_id PK, FK
+        text mission_code PK, FK
+        timestamptz completed_at
+    }
+```
+
+- **Líneas continuas:** claves foráneas. **Punteadas:** vínculos lógicos. El check-in y las preguntas apuntan a la sesión por su código `evento:día:slot` (el mismo que usa el frontend), y la sesión guarda el nombre del speaker como texto.
+- **Connection** une a un usuario con un contacto del catálogo **o** con otro usuario real (`peer_user_id`), nunca con ambos. Entre usuarios reales hay dos filas espejo y `requested_by` indica quién envió la solicitud.
+- **MissionProgress** es el completado de una misión por usuario (`completed_at`). La XP se registra además en `xp_ledger` del backend, así que no se suma dos veces. Las misiones `kind = event` pertenecen a un evento del panel de creador.
+- **Únicos:** un check-in por usuario y sesión, un dossier por usuario y evento, una inscripción (`Registration`) por usuario y evento.
+
+---
+
 ## Datos reales y datos de demostración
 
 | Elemento | Tipo |
@@ -431,25 +585,6 @@ El build es estático (`dist/`). Para producción:
 - **Netlify / Cloudflare Pages**: `public/_redirects` (fallback SPA) y `public/_headers` (cabeceras) se copian a `dist`.
 - **Cabeceras**: CSP estricta (`script-src 'self'`, `connect-src 'self' https:`, `frame-ancestors 'none'`…), HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` y COOP. La fuente es `deploy/security-headers.js`, que también usa `vite preview` (así las pruebas E2E corren con la misma CSP). Si la cambias, actualiza `vercel.json` y `public/_headers`.
 - **GitHub Pages**: agrega `base: "/<nombre-del-repo>/"` en `vite.config.js`; Pages no permite cabeceras propias.
-
----
-
-## Hoja de ruta
-
-- [x] Landing en componentes React por sección.
-- [x] Datos separados de la lógica (`src/data`).
-- [x] Motor 3D, traductor y motor de la app como módulos ES.
-- [x] Todas las pestañas del panel como componentes React con estado ([#54](https://github.com/KNET-Team-Acc/knet-frontend/issues/54)): el motor publica la vista de cada una (`src/state/engineStore.js`) y sigue atendiendo las acciones; el grafo, la credencial QR, el recinto 3D, el mapa y el panel de creador son islas que el motor anima en su sitio.
-- [x] Las 4 experiencias y la «Vista previa de tu evento» (simulador) como componentes React con estado (`ExperiencesSection.jsx`, `SimulatorSection.jsx`; lógica en `src/lib/landing/simulator.js`).
-- [x] Backend real: cuentas (correo y LinkedIn OAuth), IA (Concierge, Simulador y Dossier con RAG ligero) y consentimientos en PostgreSQL.
-- [x] Cafés 1:1 y chat directo sincronizados, QR dinámico con escáner real y check-in con Web NFC.
-- [x] Consumir el tiempo real (SSE de `/api/me/stream`) en el panel.
-- [x] Panel de creador de eventos para organizadores (multievento).
-- [x] Pruebas end-to-end (Playwright), CI y despliegue continuo en Vercel.
-- [x] Pruebas unitarias (Vitest) del cliente de la API, la cola offline, la XP híbrida y la cadena de consentimientos, en el CI.
-- [x] Guardar en el servidor el chat del Concierge, las notificaciones y las recompensas del avatar, con respaldo local (knet-backend#19).
-- [x] Recuperar la contraseña por correo y confirmar el correo con el enlace (`#reset=` / `#verify=`).
-- [ ] Verificar un dominio propio en Resend para que los correos lleguen a todos los usuarios (hoy, en el MVP, solo a la cuenta del equipo).
 
 ---
 
