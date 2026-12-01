@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { signUpViaUi, goTab, dismissOverlays } from "../support/ui.js";
+import { deleteTestAccount } from "../support/real-cleanup.js";
 
 /**
  * Panel de creador de eventos contra knet-backend (knet-frontend#21 + knet-backend#18; solo admin desde knet-frontend#65):
@@ -21,6 +22,19 @@ const apiCall = async (page, method, p) => {
 const engine = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("knet-demo-v1") || "null"));
 
 const setRole = (email, role) => execFileSync(process.execPath, ["scripts/set-role.js", email, role], { cwd: BACKEND, stdio: "pipe" });
+const EV_NAME = "E2E Summit Real de Datos";
+
+// Limpieza también si la prueba falla a medias: primero (como admin) el evento de prueba, que sin dueño pasaría por
+// uno del catálogo, y después la cuenta
+let created = null;
+test.afterEach(async () => {
+  const email = created; created = null;
+  await deleteTestAccount(API, email, { beforeDelete: async (call) => {
+    setRole(email, "admin");
+    const mine = (await call("GET", "/api/admin/events")).json?.events || [];
+    for (const e of mine.filter((x) => x.name === EV_NAME)) await call("DELETE", `/api/admin/events/${e.id}`);
+  } });
+});
 
 test("admin real: crea y publica un evento, y como asistente lo usa", async ({ page }) => {
   test.skip(!BACKEND, "Sin knet-backend local para asignar el rol (KNET_BACKEND_DIR)");
@@ -31,6 +45,7 @@ test("admin real: crea y publica un evento, y como asistente lo usa", async ({ p
   await page.addInitScript(() => localStorage.setItem("knet-storage-pref", JSON.stringify({ preferencias: false })));
   await page.goto("/");
   const email = await signUpViaUi(page, { name: "E2E Organizadora" });
+  created = email;
   await expect.poll(async () => (await engine(page))?.apiLinked).toBe(true);
   // Sin rol: /api/admin responde 403 y no hay panel
   expect((await apiCall(page, "GET", "/api/admin/events")).status).toBe(403);
@@ -48,7 +63,7 @@ test("admin real: crea y publica un evento, y como asistente lo usa", async ({ p
   await card.locator('[data-org="new"]').first().click();
 
   const f1 = card.locator('[data-org-form="details"]');
-  await f1.locator('[name="name"]').fill("E2E Summit Real de Datos");
+  await f1.locator('[name="name"]').fill(EV_NAME);
   await f1.locator('[name="city"]').selectOption("Cali");
   await f1.locator('[name="description"]').fill("Evento de prueba e2e contra el backend real de KNET.");
   await f1.locator('[name="tags"]').fill("Datos, IA");
@@ -84,7 +99,7 @@ test("admin real: crea y publica un evento, y como asistente lo usa", async ({ p
 
   // Publicado en el catálogo del backend, con su agenda y su misión
   const mine = (await apiCall(page, "GET", "/api/admin/events")).json.events;
-  const id = mine.find((e) => e.name === "E2E Summit Real de Datos").id;
+  const id = mine.find((e) => e.name === EV_NAME).id;
   const pub = await (await fetch(`${API}/api/events/${id}`)).json();
   expect(pub.event).toMatchObject({ hosted: true, status: "published", days: ["2027-09-15"] });
   expect(pub.event.sessions.map((s) => s.title)).toEqual(["Keynote de apertura real"]);
