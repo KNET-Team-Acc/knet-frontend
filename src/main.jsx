@@ -11,6 +11,7 @@ import "./styles/overrides/04-dark-only.css";
 import "./styles/overrides/05-app-polish.css";
 import "./styles/overrides/06-organizer.css";
 import "./styles/overrides/07-simulator.css";
+import "./styles/overrides/08-admin.css";
 import "./styles/tailwind.css";
 import "./styles/main/01-foundation.css";
 import "./styles/main/02-landing.css";

@@ -278,6 +278,10 @@ test("admin: cuenta de gestión sin funciones de asistente (solo Mi cuenta y Pan
   // Mi cuenta: datos mínimos y privacidad, sin permisos MCP ni grafo
   await tabs.nth(0).click();
   await expect(page.locator("#adminCard")).toContainText("Admin de KNET");
+  // knet-frontend#98: tarjeta de gestión sin escudo; insignia en texto y hueco para la imagen (#99)
+  await expect(page.locator("#sideMe .adm-pill")).toHaveText("Admin de KNET");
+  await expect(page.locator("#sideMe .side-lvl, #appPanel .th-lvl")).toHaveCount(0);
+  await expect(page.locator("#adminCard .adm-photo .me-av")).toBeVisible();
   await expect(page.locator("#appPanel [data-scope]")).toHaveCount(0);
   await expect(page.locator("#appPanel")).toContainText("Revocar y borrar mis datos");
   await expect(page.locator("#networkCard")).toHaveCount(0);
