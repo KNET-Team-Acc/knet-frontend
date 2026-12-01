@@ -32,6 +32,7 @@ import { api, ApiError, isOffline, API_URL, getUserId, setUserId, apiEnabled, ha
 import qrcode from "qrcode-generator";
 import { createOrganizer } from "@/lib/engine/organizer.js";
 import { CHECKIN_REJECTS, matchCheckin, readCheckin } from "@/lib/engine/checkin-code.js";
+import { PHOTO_SIDE, PHOTO_MAX, PHOTO_ACCEPT, PHOTO_DATA, photoFileError, squareCrop } from "@/lib/engine/photo-rules.js";
 
 /**
  * Arranca KNET sobre el DOM renderizado por React. Llamar una sola vez.
@@ -528,14 +529,14 @@ export function bootKnetApp() {
     const ph = "photo" in x ? x.photo : p.photo, av = "avatar" in x ? peerAvatar(x.avatar) : p.avatar ? peerAvatar(p.avatar) : null;
     return { photo: ph && /^https?:\/\//.test(ph) ? ph : null, avatar: av, frame: (av && av.frame) || null };
   }
-  const PHOTO_DATA = /^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
   /* Foto visible del usuario: la pendiente de subir (este dispositivo) o la del servidor */
   function myPhoto() { return typeof A.photoLocal === "string" && PHOTO_DATA.test(A.photoLocal) ? A.photoLocal : A.photo || null; }
   /* Cara del usuario: foto, avatar o iniciales (size en px) */
   function myFace(size) {
     const ph = myPhoto();
     if (ph) return `<img class="me-photo" src="${esc(ph)}" alt="" width="${size}" height="${size}" decoding="async">`;
-    return A.avatar ? avatarSVG(A.avatar, size) : `<span class="team-avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .32)}px">${PERSONAS[A.ind].initials}</span>`;
+    // La cuenta admin no usa avatar ilustrado (knet-frontend#99): foto › iniciales
+    return A.avatar && !isAdminMode() ? avatarSVG(A.avatar, size) : `<span class="team-avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * .32)}px">${PERSONAS[A.ind].initials}</span>`;
   }
   function dataUrlBlob(u) { const [head, b64] = u.split(","), bin = atob(b64), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); return new Blob([arr], { type: head.slice(5, head.indexOf(";")) }); }
   /* Operación «photo» de la cola: sube A.photoLocal o (del) borra la del servidor */
@@ -2512,13 +2513,19 @@ export function bootKnetApp() {
       </div>
       <div class="av-foot"><span class="flex flex-wrap gap-2"><button type="button" class="btn btn-ghost btn-sm" data-avback>${svg("arrow")}Cambiar estilo</button><button type="button" class="btn btn-ghost btn-sm" data-avphoto>${svg("camera")}${esc(t("ph.open"))}</button></span><button type="button" class="btn btn-primary" data-avsave>${svg("check")}${A.avatar ? "Guardar cambios" : "Guardar avatar · +50 XP"}</button></div>`;
   }
-  function openAvatar() { avDraft = A.avatar ? { ...A.avatar } : null; avStep = myPhoto() ? "photo" : A.avatar ? 2 : 1; phDraft = null; phView = null; renderAvatarModal(); if ($("#m-avatar").hidden) openModal("avatar"); }
+  /* Cuenta admin (knet-frontend#99): solo la imagen de la cuenta, sin avatar ni XP; sin imagen se ven las iniciales */
+  function openAdminPhoto() {
+    stopPhotoCam(); avStep = "photo"; phDraft = null; phView = null; renderAvatarModal();
+    if ($("#m-avatar").hidden) openModal("avatar");
+    const b = $("[data-phpick]"); if (b) b.focus({ preventScroll: true });
+  }
+  function openAvatar() { if (isAdminMode()) { openAdminPhoto(); return; } avDraft =A.avatar ? { ...A.avatar } : null; avStep = myPhoto() ? "photo" : A.avatar ? 2 : 1; phDraft = null; phView = null; renderAvatarModal(); if ($("#m-avatar").hidden) openModal("avatar"); }
 
   /* ---- Foto de perfil en lugar del avatar (knet-frontend#40) ----
      Subir (archivo) o tomar (cámara frontal) → recorte cuadrado 256×256 en un <canvas> (sin EXIF) y WebP, o JPEG si
      el navegador no sabe hacer WebP, hasta quedar ≤ 40 KB (límite del servidor). Se guarda en A.photoLocal y la cola
      la sube con PUT /api/me/photo (sendPhoto); sin cuenta se queda en este dispositivo hasta vincularla. */
-  const PHOTO_SIDE = 256, PHOTO_MAX = 40960;
+  // Tamaños, formatos y validación del archivo: src/lib/engine/photo-rules.js (con pruebas)
   let phDraft = null, phView = null, phCam = null;
   const camAvailable = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext;
   // Teléfono o tableta: «Tomar foto» abre la cámara nativa (<input capture>), que funciona también sin HTTPS y
@@ -2532,9 +2539,9 @@ export function bootKnetApp() {
   }
   function stopPhotoCam() { if (phCam) { phCam.getTracks().forEach(tr => tr.stop()); phCam = null; } if (phView === "cam") phView = null; }
   async function photoFromSource(src, w, h) {
-    if (!w || !h) throw new Error("decode");
-    const side = Math.min(w, h), c = document.createElement("canvas"); c.width = c.height = PHOTO_SIDE;
-    c.getContext("2d").drawImage(src, (w - side) / 2, (h - side) / 2, side, side, 0, 0, PHOTO_SIDE, PHOTO_SIDE);
+    const crop = squareCrop(w, h); if (!crop) throw new Error("decode");
+    const [sx, sy, side] = crop, c = document.createElement("canvas"); c.width = c.height = PHOTO_SIDE;
+    c.getContext("2d").drawImage(src, sx, sy, side, side, 0, 0, PHOTO_SIDE, PHOTO_SIDE);
     for (const [type, q] of [["image/webp", .78], ["image/webp", .6], ["image/jpeg", .8], ["image/jpeg", .6], ["image/jpeg", .42]]) {
       const b = await new Promise(r => c.toBlob(r, type, q));
       if (b && b.type === type && b.size <= PHOTO_MAX) return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(new Error("decode")); fr.readAsDataURL(b); });
@@ -2542,8 +2549,7 @@ export function bootKnetApp() {
     throw new Error("big");
   }
   async function photoFromFile(file) {
-    if (!file || !/^image\//.test(file.type)) throw new Error("type");
-    if (file.size > 25 * 1024 * 1024) throw new Error("size");
+    const bad = photoFileError(file); if (bad) throw new Error(bad);
     const url = URL.createObjectURL(file);
     try { const img = new Image(); img.src = url; await img.decode(); return await photoFromSource(img, img.naturalWidth, img.naturalHeight); }
     catch (e) { throw e && ["big", "decode"].includes(e.message) ? e : new Error("decode"); }
@@ -2551,18 +2557,21 @@ export function bootKnetApp() {
   }
   function phMsg(txt, bad) { const m = $("#phMsg"); if (m) { m.textContent = txt; m.classList.toggle("is-bad", !!bad); } }
   function renderPhotoStep() {
-    const cur = phDraft || myPhoto(), p = PERSONAS[A.ind];
+    const cur = phDraft || myPhoto(), p = PERSONAS[A.ind], adm = isAdminMode();
     const face = phView === "cam" ? `<video id="phVideo" class="ph-video" playsinline muted autoplay aria-label="${esc(t("ph.camAria"))}"></video>`
       : cur ? `<img class="me-photo" src="${esc(cur)}" alt="${esc(t("ph.previewAlt"))}" width="168" height="168">`
-      : A.avatar ? avatarSVG(A.avatar, 168) : `<span class="team-avatar" style="width:168px;height:168px;font-size:52px">${p.initials}</span>`;
+      : A.avatar && !adm ? avatarSVG(A.avatar, 168) : `<span class="team-avatar" style="width:168px;height:168px;font-size:52px">${p.initials}</span>`;
     const local = !accountReady() || !A.apiLinked;
     const acts = phView === "cam"
       ? `<button type="button" class="btn btn-primary" data-phshot>${svg("check")}${esc(t("ph.shoot"))}</button><button type="button" class="btn btn-ghost btn-sm" data-phcamoff>${esc(t("ph.cancel"))}</button>`
       : `<button type="button" class="btn btn-primary btn-sm" data-phpick>${svg("image")}${esc(t("ph.upload"))}</button>
          ${touchPhone() || camAvailable() ? `<button type="button" class="btn btn-ghost btn-sm" data-phcam>${svg("camera")}${esc(t("ph.camera"))}</button>` : ""}
          ${myPhoto() && !phDraft ? `<button type="button" class="btn btn-ghost btn-sm" data-phdel>${esc(t("ph.remove"))}</button>` : ""}
-         <input type="file" id="phFile" accept="image/*" hidden><input type="file" id="phCap" accept="image/*" capture="user" hidden>`;
-    $("#avBody").innerHTML = `<div class="mh"><div><span class="chip chip-accent">${svg("camera")}${esc(t("ph.chip"))}</span><h3 id="avTitle" class="font-display font-bold text-2xl" style="margin-top:12px">${esc(t("ph.title"))}</h3><p class="text-mute text-[15px]" style="margin-top:4px">${esc(t("ph.sub"))}</p></div><button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar">${svg("x")}</button></div>
+         <input type="file" id="phFile" accept="${PHOTO_ACCEPT}" hidden><input type="file" id="phCap" accept="image/*" capture="user" hidden>`;
+    const foot = adm
+      ? (phDraft && phView !== "cam" ? `<button type="button" class="btn btn-ghost btn-sm" data-phdiscard>${esc(t("adm.ph.discard"))}</button><button type="button" class="btn btn-primary" data-phsave>${svg("check")}${esc(t("ph.save"))}</button>` : "")
+      : `${phView === "confirm" ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-phavatar>${svg("arrow")}${esc(t(A.avatar ? "ph.useAvatar" : "ph.makeAvatar"))}</button>`}${phDraft && phView !== "confirm" ? `<button type="button" class="btn btn-primary" data-phsave>${svg("check")}${esc(t("ph.save"))}</button>` : ""}`;
+    $("#avBody").innerHTML = `<div class="mh"><div><span class="chip chip-accent">${svg("camera")}${esc(t(adm ? "adm.ph.chip" : "ph.chip"))}</span><h3 id="avTitle" class="font-display font-bold text-2xl" style="margin-top:12px">${esc(t(adm ? "adm.ph.title" : "ph.title"))}</h3><p class="text-mute text-[15px]" style="margin-top:4px">${esc(t(adm ? "adm.ph.sub" : "ph.sub"))}</p></div><button class="btn btn-ghost btn-sm" style="padding:8px;min-width:40px" data-close aria-label="Cerrar">${svg("x")}</button></div>
       <div class="ph-step">
         <div class="av-preview"><div class="av-halo ph-face">${face}</div><div class="font-display font-bold text-lg" style="margin-top:12px">${esc(p.name)}</div></div>
         <div class="ph-side">
@@ -2572,10 +2581,11 @@ export function bootKnetApp() {
             <div class="ph-acts"><button type="button" class="btn btn-primary btn-sm" data-phavyes>${svg("check")}${esc(t("ph.confirmYes"))}</button><button type="button" class="btn btn-ghost btn-sm" data-phavno>${esc(t("ph.confirmNo"))}</button></div>
           </div>` : `<div class="ph-acts">${acts}</div>
           <p id="phMsg" class="ph-msg text-[13px] text-mute" role="status">${phDraft ? esc(t("ph.ready")) : ""}</p>
+          ${adm ? `<p class="ph-hint text-[12.5px] text-mute">${esc(t("adm.ph.hint"))}</p>` : ""}
           ${local ? `<p class="text-[12.5px] text-mute">${esc(t("ph.localNote"))}</p>` : ""}`}
         </div>
       </div>
-      <div class="av-foot">${phView === "confirm" ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-phavatar>${svg("arrow")}${esc(t(A.avatar ? "ph.useAvatar" : "ph.makeAvatar"))}</button>`}${phDraft && phView !== "confirm" ? `<button type="button" class="btn btn-primary" data-phsave>${svg("check")}${esc(t("ph.save"))}</button>` : ""}</div>`;
+      <div class="av-foot${adm ? " adm-ph-foot" : ""}">${foot}</div>`;
     if (phView === "cam" && phCam) { const v = $("#phVideo"); v.srcObject = phCam; v.play().catch(() => {}); }
   }
   async function startPhotoCam() {
@@ -2586,7 +2596,7 @@ export function bootKnetApp() {
     if ($("#m-avatar").hidden || phView !== "cam" || avStep !== "photo") { stream.getTracks().forEach(tr => tr.stop()); return; }
     phCam = stream; renderPhotoStep(); phMsg(t("ph.camReady"));
   }
-  const PH_ERR = { type: "ph.errType", size: "ph.errSize", big: "ph.errBig", decode: "ph.errDecode" };
+  const PH_ERR = { type: "ph.errType", size: "ph.errSize", big: "ph.errBig", decode: "ph.errDecode", empty: "ph.errDecode" };
   $("#m-avatar").addEventListener("change", async (e) => {
     if (e.target.id !== "phFile" && e.target.id !== "phCap") return;
     const f = e.target.files && e.target.files[0]; if (!f) return;
@@ -2634,7 +2644,16 @@ export function bootKnetApp() {
       apiRun({ t: "photo", id: "me" });
       return;
     }
+    // Admin: descartar la vista previa sin guardar (la imagen anterior se conserva)
+    if (e.target.closest("[data-phdiscard]")) {
+      phDraft = null; renderPhotoStep(); phMsg(t("adm.ph.discarded"));
+      const b = $("[data-phpick]"); if (b) b.focus(); return;
+    }
     if (e.target.closest("[data-phdel]")) {
+      if (isAdminMode()) { // sin avatar: vuelven las iniciales y el paso sigue abierto para subir otra
+        dropPhoto(); toast(`<b>${esc(t("adm.ph.removed"))}</b>`, "users");
+        renderPhotoStep(); const b = $("[data-phpick]"); if (b) b.focus(); return;
+      }
       dropPhoto(); toast(`<b>${esc(t("ph.removed"))}</b>`, "users");
       avStep = A.avatar ? 2 : 1; avDraft = A.avatar ? { ...A.avatar } : null; renderAvatarModal();
     }
@@ -2654,7 +2673,7 @@ export function bootKnetApp() {
     }
   });
   $("#m-avatar").addEventListener("change", (e) => { if (e.target.id === "avBeard") { avDraft.beard = e.target.checked; renderAvatarModal(); const b = $("#avBeard"); if (b) b.focus(); } });
-  document.addEventListener("click", (e) => { if (!inApp) return; if (e.target.closest("[data-avedit]") && !e.target.closest(".modal")) { openAvatar(); return; } if (e.target.closest("[data-goprofile]")) { showTab("perfil"); return; } if (e.target.closest("[data-openconn]")) showTab("red"); });
+  document.addEventListener("click", (e) => { if (!inApp) return; if (e.target.closest("[data-avedit]") && !e.target.closest(".modal")) { openAvatar(); return; } if (e.target.closest("[data-admphoto]") && isAdminMode()) { openAdminPhoto(); return; } if (e.target.closest("[data-goprofile]")) { showTab("perfil"); return; } if (e.target.closest("[data-openconn]")) showTab("red"); });
 
   /* ---- Mis conexiones: lista y opción de remover ---- */
   let connAsk = null;
@@ -4179,7 +4198,7 @@ export function bootKnetApp() {
     const row = (k, v) => `<div class="kv-wrap"><div class="kv"><span class="kv-k">${esc(t(k))}</span><span class="kv-v">${esc(v)}</span></div></div>`;
     return `<div class="app-grid-2"><div class="stack"><article class="pcard" id="adminCard">
         <header class="pcard-h"><div class="min-w-0"><span class="pcard-k">${esc(t("adm.kicker"))}</span><h2 class="pcard-t">${esc(t("adm.account"))}</h2></div></header>
-        <div class="adm-head"><span class="adm-photo">${meAvatar(64)}</span><span class="adm-id"><b>${esc(p.name)}</b><span class="adm-sub">${esc(t("adm.role"))}</span></span></div>
+        <div class="adm-head"><span class="adm-photo${myPhoto() ? " has-photo" : ""}">${meAvatar(64)}</span><span class="adm-id"><b>${esc(p.name)}</b><span class="adm-sub">${esc(t("adm.role"))}</span><button type="button" class="btn btn-ghost btn-sm adm-photo-btn" data-admphoto>${svg("camera")}${esc(t(myPhoto() ? "adm.ph.change" : "adm.ph.add"))}</button></span></div>
         <div class="kv-list">${mail ? row("adm.email", mail) : ""}${row("adm.roleLbl", t("adm.badge"))}</div>
         <p class="text-mute text-[13px]" style="margin-top:12px">${esc(t("adm.note"))}</p>
         <div class="flex flex-wrap gap-2" style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-act="goto" data-v="creador">${svg("pen")}${esc(t("adm.go"))}</button></div>
